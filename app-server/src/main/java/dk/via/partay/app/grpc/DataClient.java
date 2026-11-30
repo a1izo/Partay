@@ -1,5 +1,7 @@
 package dk.via.partay.app.grpc;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import dk.via.partay.app.cache.RedisCache;
 import dk.via.partay.app.error.BadRequestException;
 import dk.via.partay.app.error.ConflictException;
 import dk.via.partay.app.error.NotFoundException;
@@ -29,12 +31,14 @@ public class DataClient {
     private final PartayDataServiceGrpc.PartayDataServiceBlockingStub stub;
     private final long deadlineMs;
     private final TraceRecorder traces;
+    private final RedisCache cache;
 
     public DataClient(PartayDataServiceGrpc.PartayDataServiceBlockingStub stub,
-                      @Value("${data-server.deadline-ms}") long deadlineMs, TraceRecorder traces) {
+                      @Value("${data-server.deadline-ms}") long deadlineMs, TraceRecorder traces, RedisCache cache) {
         this.stub = stub;
         this.deadlineMs = deadlineMs;
         this.traces = traces;
+        this.cache = cache;
     }
 
     public record CreatedParty(PartyView party, GuestView host) {
@@ -44,35 +48,63 @@ public class DataClient {
         return call(s -> s.ping(PingRequest.newBuilder().setSender("T2 app-server").build()));
     }
 
-    public CreatedParty createParty(String joinCode, String name, String hostNickname) {
+    public CreatedParty createParty(String joinCode, String name, String hostNickname, String hostSpotifyUserId) {
         CreatePartyResponse r = call(s -> s.createParty(CreatePartyRequest.newBuilder()
-                .setJoinCode(joinCode).setName(name).setHostNickname(hostNickname).build()));
-        return new CreatedParty(partyView(r.getParty()), guestView(r.getHost()));
+                .setJoinCode(joinCode).setName(name).setHostNickname(hostNickname)
+                .setHostSpotifyUserId(hostSpotifyUserId).build()));
+        CreatedParty created = new CreatedParty(partyView(r.getParty()), guestView(r.getHost()));
+        cache.put(partyKey(joinCode), created.party());
+        cache.put(guestKey(created.host().id()), created.host());
+        return created;
     }
 
     public PartyView getPartyByJoinCode(String joinCode) {
-        return partyView(call(s -> s.getPartyByJoinCode(GetPartyByJoinCodeRequest.newBuilder().setJoinCode(joinCode).build())));
+        PartyView cached = cache.get(partyKey(joinCode), PartyView.class);
+        if (cached != null) {
+            return cached;
+        }
+        PartyView party = partyView(call(s -> s.getPartyByJoinCode(GetPartyByJoinCodeRequest.newBuilder().setJoinCode(joinCode).build())));
+        cache.put(partyKey(joinCode), party);
+        return party;
     }
 
     public GuestView createGuest(long partyId, String nickname) {
-        return guestView(call(s -> s.createGuest(CreateGuestRequest.newBuilder()
+        GuestView guest = guestView(call(s -> s.createGuest(CreateGuestRequest.newBuilder()
                 .setPartyId(partyId).setNickname(nickname).setRole(GuestRole.GUEST).build())));
+        cache.put(guestKey(guest.id()), guest);
+        return guest;
     }
 
     public GuestView getGuest(String guestId) {
-        return guestView(call(s -> s.getGuest(GetGuestRequest.newBuilder().setGuestId(guestId).build())));
+        GuestView cached = cache.get(guestKey(guestId), GuestView.class);
+        if (cached != null) {
+            return cached;
+        }
+        GuestView guest = guestView(call(s -> s.getGuest(GetGuestRequest.newBuilder().setGuestId(guestId).build())));
+        cache.put(guestKey(guestId), guest);
+        return guest;
     }
 
     public QueueItemView addQueueItem(long partyId, String trackId, String title, String artist, String album,
                                       int durationMs, String addedByGuestId) {
-        return itemView(call(s -> s.addQueueItem(AddQueueItemRequest.newBuilder()
+        QueueItemView item = itemView(call(s -> s.addQueueItem(AddQueueItemRequest.newBuilder()
                 .setPartyId(partyId).setSpotifyTrackId(trackId).setTitle(title).setArtist(artist)
                 .setAlbum(album).setDurationMs(durationMs).setAddedByGuestId(addedByGuestId).build())));
+        cache.evict(queueKey(partyId));
+        listQueueItems(partyId);
+        return item;
     }
 
     public List<QueueItemView> listQueueItems(long partyId) {
-        return call(s -> s.listQueueItems(ListQueueItemsRequest.newBuilder().setPartyId(partyId).build()))
+        List<QueueItemView> cached = cache.get(queueKey(partyId), new TypeReference<>() {
+        });
+        if (cached != null) {
+            return cached;
+        }
+        List<QueueItemView> items = call(s -> s.listQueueItems(ListQueueItemsRequest.newBuilder().setPartyId(partyId).build()))
                 .getItemsList().stream().map(DataClient::itemView).toList();
+        cache.put(queueKey(partyId), items);
+        return items;
     }
 
     public VoteView upsertVote(long queueItemId, String guestId, int value) {
@@ -91,6 +123,18 @@ public class DataClient {
     }
 
     // --- helpers ---
+
+    private static String partyKey(String joinCode) {
+        return "party:" + joinCode;
+    }
+
+    private static String guestKey(String guestId) {
+        return "guest:" + guestId;
+    }
+
+    private static String queueKey(long partyId) {
+        return "queue:" + partyId;
+    }
 
     private <T> T call(Function<PartayDataServiceGrpc.PartayDataServiceBlockingStub, T> rpc) {
         try {

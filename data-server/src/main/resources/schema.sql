@@ -22,6 +22,12 @@ CREATE TABLE IF NOT EXISTS guest (
   CONSTRAINT ck_guest_role CHECK (role IN ('HOST', 'GUEST'))
 );
 
+CREATE TABLE IF NOT EXISTS host_spotify (
+  party_id         BIGINT      PRIMARY KEY,
+  spotify_user_id  VARCHAR(64) NOT NULL,
+  CONSTRAINT fk_host_spotify_party FOREIGN KEY (party_id) REFERENCES party(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS queue_item (
   id                BIGINT AUTO_INCREMENT PRIMARY KEY,
   party_id          BIGINT       NOT NULL,

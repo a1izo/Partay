@@ -1,11 +1,13 @@
 package dk.via.partay.data.grpc;
 
 import dk.via.partay.data.entity.GuestEntity;
+import dk.via.partay.data.entity.HostSpotifyEntity;
 import dk.via.partay.data.entity.PartyEntity;
 import dk.via.partay.data.entity.PartyRules;
 import dk.via.partay.data.entity.QueueItemEntity;
 import dk.via.partay.data.entity.VoteId;
 import dk.via.partay.data.repository.GuestRepository;
+import dk.via.partay.data.repository.HostSpotifyRepository;
 import dk.via.partay.data.repository.PartyRepository;
 import dk.via.partay.data.repository.QueueItemRepository;
 import dk.via.partay.data.repository.VoteRepository;
@@ -43,16 +45,19 @@ public class PartayDataGrpcService extends PartayDataServiceGrpc.PartayDataServi
     private final GuestRepository guests;
     private final QueueItemRepository queueItems;
     private final VoteRepository votes;
+    private final HostSpotifyRepository hostSpotify;
     private final DataSource dataSource;
     private final TransactionTemplate tx;
     private final TransactionTemplate readTx;
 
     public PartayDataGrpcService(PartyRepository parties, GuestRepository guests, QueueItemRepository queueItems,
-                                 VoteRepository votes, DataSource dataSource, PlatformTransactionManager txManager) {
+                                 VoteRepository votes, HostSpotifyRepository hostSpotify, DataSource dataSource,
+                                 PlatformTransactionManager txManager) {
         this.parties = parties;
         this.guests = guests;
         this.queueItems = queueItems;
         this.votes = votes;
+        this.hostSpotify = hostSpotify;
         this.dataSource = dataSource;
         this.tx = new TransactionTemplate(txManager);
         this.readTx = new TransactionTemplate(txManager);
@@ -82,6 +87,7 @@ public class PartayDataGrpcService extends PartayDataServiceGrpc.PartayDataServi
             require(request.getJoinCode(), "join_code");
             require(request.getName(), "name");
             require(request.getHostNickname(), "host_nickname");
+            require(request.getHostSpotifyUserId(), "host_spotify_user_id");
             PartyRules rules = request.hasRules()
                     ? ProtoMapper.fromProto(request.getRules())
                     : new PartyRules(List.of(), false, 10, false);
@@ -90,6 +96,7 @@ public class PartayDataGrpcService extends PartayDataServiceGrpc.PartayDataServi
             }
             Instant now = now();
             PartyEntity party = parties.saveAndFlush(new PartyEntity(request.getJoinCode(), request.getName(), now, rules));
+            hostSpotify.saveAndFlush(new HostSpotifyEntity(party.getId(), request.getHostSpotifyUserId()));
             GuestEntity host = guests.saveAndFlush(new GuestEntity(UUID.randomUUID().toString(), party.getId(),
                     request.getHostNickname(), GuestEntity.Role.HOST, now));
             return CreatePartyResponse.newBuilder()

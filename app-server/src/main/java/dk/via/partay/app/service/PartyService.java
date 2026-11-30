@@ -31,7 +31,11 @@ public class PartyService {
     public record Member(PartyView party, GuestView guest) {
     }
 
-    public DataClient.CreatedParty createParty(String rawName, String rawHostNickname) {
+    public DataClient.CreatedParty createParty(String rawName, String rawHostNickname, String rawSpotifyUserId) {
+        String spotifyUserId = trim(rawSpotifyUserId);
+        if (spotifyUserId.isEmpty()) {
+            throw new ForbiddenException("Link a Spotify account to host a party");
+        }
         String name = trim(rawName);
         if (name.isEmpty() || name.length() > 100) {
             throw new BadRequestException("Party name must be 1 to 100 characters");
@@ -39,7 +43,7 @@ public class PartyService {
         String hostNickname = validNickname(rawHostNickname);
         for (int attempt = 1; ; attempt++) {
             try {
-                return data.createParty(codes.next(), name, hostNickname);
+                return data.createParty(codes.next(), name, hostNickname, spotifyUserId);
             } catch (ConflictException e) {
                 // The only unique key a new party can hit is the join code: try another one.
                 if (attempt == MAX_JOIN_CODE_ATTEMPTS) {

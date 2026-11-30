@@ -209,7 +209,7 @@ const steps = [
     return [r];
   }],
   ['Mikkel creates a party', async () => {
-    const r = await api('POST', '/api/parties', { name: 'Friday pre-drinks', hostNickname: 'Mikkel' });
+    const r = await api('POST', '/api/parties', { name: 'Friday pre-drinks', hostNickname: 'Mikkel', hostSpotifyUserId: 'spotify-mikkel' });
     if (r.status === 201) {
       state.party = r.body;
       addGuest('Mikkel', r.body.host.guestId);
@@ -263,7 +263,7 @@ const steps = [
     print(INDENT + '-- missing X-Guest-Id (400)');
     out.push(await api('PUT', '/api/parties/' + code + '/queue/' + sept + '/vote', { value: 1 }));
     print(INDENT + '-- guest from a second party votes here (403)');
-    const other = await api('POST', '/api/parties', { name: 'Other party', hostNickname: 'Lars' });
+    const other = await api('POST', '/api/parties', { name: 'Other party', hostNickname: 'Lars', hostSpotifyUserId: 'spotify-lars' });
     out.push(other);
     if (other.status === 201) {
       state.names[other.body.host.guestId] = 'Lars (other party)';

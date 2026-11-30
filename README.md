@@ -68,7 +68,7 @@ Guests identify themselves with the `X-Guest-Id` header (the `guestId` from crea
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/health` | T2 → gRPC Ping → T3 → `SELECT 1`. 503 if a tier is down |
-| POST | `/api/parties` | `{name, hostNickname}` → 201 with `joinCode` and the host's `guestId` |
+| POST | `/api/parties` | `{name, hostNickname, hostSpotifyUserId}` (403 without a linked Spotify user) → 201 with `joinCode` and the host's `guestId` |
 | GET | `/api/parties/{joinCode}` | 404 for an unknown code. Codes are case-insensitive |
 | POST | `/api/parties/{joinCode}/guests` | `{nickname}` → 201 with `guestId`. 409 if the nickname is taken (case-insensitive) |
 | GET | `/api/search?q=&limit=` | q 2–100 chars, limit 1–10 (default 5). Cached 60 s, response says `cached` and `tookMs` |
