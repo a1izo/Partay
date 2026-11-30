@@ -86,6 +86,7 @@ message CreatePartyRequest {
   string name = 2;
   string host_nickname = 3;
   PartyRules rules = 4;
+  string host_spotify_user_id = 5;
 }
 message CreatePartyResponse {
   Party party = 1;

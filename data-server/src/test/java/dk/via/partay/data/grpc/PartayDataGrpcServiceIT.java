@@ -64,7 +64,8 @@ class PartayDataGrpcServiceIT {
 
     private CreatePartyResponse createParty(String code) {
         return stub.createParty(CreatePartyRequest.newBuilder()
-                .setJoinCode(code).setName("Friday pre-drinks").setHostNickname("Mikkel").build());
+                .setJoinCode(code).setName("Friday pre-drinks").setHostNickname("Mikkel")
+                .setHostSpotifyUserId("spotify-mikkel").build());
     }
 
     @Test

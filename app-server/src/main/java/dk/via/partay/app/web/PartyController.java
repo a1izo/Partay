@@ -30,7 +30,7 @@ public class PartyController {
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Create a party", description = "The host gets a 6-character join code and a guestId.")
     public PartyResponse create(@Valid @RequestBody CreatePartyRequest request) {
-        DataClient.CreatedParty created = parties.createParty(request.name(), request.hostNickname());
+        DataClient.CreatedParty created = parties.createParty(request.name(), request.hostNickname(), request.hostSpotifyUserId());
         PartyView p = created.party();
         GuestView host = created.host();
         return new PartyResponse(p.id(), p.joinCode(), p.name(), p.createdAt(),
