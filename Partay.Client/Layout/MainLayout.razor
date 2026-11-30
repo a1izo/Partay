@@ -5,7 +5,7 @@
 <div class="viewport-wrapper">
     <div class="phone-shell">
         <header class="top-bar">
-            <span class="brand-logo">Partay</span>
+            <a href="" class="brand-logo" style="text-decoration: none;">Partay</a>
             @if (!string.IsNullOrEmpty(Session.JoinCode))
             {
                 <span class="room-badge">#@Session.JoinCode</span>
@@ -17,9 +17,9 @@
         </main>
 
         <nav class="bottom-nav">
-            <NavLink href="" Match="NavLinkMatch.All" class="nav-item">Home</NavLink>
             <NavLink href="queue" class="nav-item">Queue</NavLink>
             <NavLink href="search" class="nav-item">Search</NavLink>
+            <NavLink href="party" class="nav-item">Party</NavLink>
         </nav>
     </div>
 </div>
