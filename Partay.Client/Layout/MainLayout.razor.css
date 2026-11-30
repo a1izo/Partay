@@ -1,0 +1,73 @@
+.viewport-wrapper {
+    display: flex;
+    justify-content: center;
+    min-height: 100dvh;
+    background-color: var(--bg-outer);
+}
+
+.phone-shell {
+    width: 100%;
+    max-width: 390px;
+    height: 100dvh;
+    background-color: var(--bg-app);
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.75);
+    overflow: hidden;
+}
+
+.top-bar {
+    height: 56px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border-color);
+    flex-shrink: 0;
+}
+
+.brand-logo {
+    font-weight: 700;
+    font-size: 1.2rem;
+    color: var(--accent);
+}
+
+.room-badge {
+    background-color: var(--border-color);
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-family: monospace;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.content-area {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+}
+
+.bottom-nav {
+    height: 60px;
+    display: flex;
+    border-top: 1px solid var(--border-color);
+    background-color: var(--bg-surface);
+    flex-shrink: 0;
+}
+
+.nav-item {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+
+.nav-item.active {
+    color: var(--accent);
+    font-weight: 700;
+}

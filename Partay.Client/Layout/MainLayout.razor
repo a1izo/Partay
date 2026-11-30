@@ -1,0 +1,30 @@
+@inherits LayoutComponentBase
+@inject Partay.Client.Services.GuestSessionService Session
+@implements IDisposable
+
+<div class="viewport-wrapper">
+    <div class="phone-shell">
+        <header class="top-bar">
+            <span class="brand-logo">Partay</span>
+            @if (!string.IsNullOrEmpty(Session.JoinCode))
+            {
+                <span class="room-badge">#@Session.JoinCode</span>
+            }
+        </header>
+
+        <main class="content-area">
+            @Body
+        </main>
+
+        <nav class="bottom-nav">
+            <NavLink href="" Match="NavLinkMatch.All" class="nav-item">Home</NavLink>
+            <NavLink href="queue" class="nav-item">Queue</NavLink>
+            <NavLink href="search" class="nav-item">Search</NavLink>
+        </nav>
+    </div>
+</div>
+
+@code {
+    protected override void OnInitialized() => Session.OnSessionChanged += StateHasChanged;
+    public void Dispose() => Session.OnSessionChanged -= StateHasChanged;
+}
