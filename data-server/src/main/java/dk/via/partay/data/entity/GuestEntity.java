@@ -28,6 +28,14 @@ public class GuestEntity implements Persistable<String> {
     @Column(name = "joined_at", nullable = false)
     private Instant joinedAt;
 
+    /** Hides the guest's name on their songs from other guests. The host still sees it. */
+    @Column(nullable = false)
+    private boolean anonymous;
+
+    /** A guest the host removed. Blocked guests cannot join again. */
+    @Column(nullable = false)
+    private boolean blocked;
+
     // The id is assigned in Java, so tell Spring Data to INSERT (persist) instead of SELECT + merge.
     @Transient
     private boolean isNew = true;
@@ -59,4 +67,6 @@ public class GuestEntity implements Persistable<String> {
     public String getNickname() { return nickname; }
     public Role getRole() { return role; }
     public Instant getJoinedAt() { return joinedAt; }
+    public boolean isAnonymous() { return anonymous; }
+    public boolean isBlocked() { return blocked; }
 }

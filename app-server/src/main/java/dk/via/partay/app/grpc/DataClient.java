@@ -7,6 +7,7 @@ import dk.via.partay.app.error.ConflictException;
 import dk.via.partay.app.error.NotFoundException;
 import dk.via.partay.app.error.UpstreamException;
 import dk.via.partay.app.model.GuestView;
+import dk.via.partay.app.model.PartyRules;
 import dk.via.partay.app.model.PartyView;
 import dk.via.partay.app.model.QueueItemView;
 import dk.via.partay.app.model.VoteView;
@@ -48,10 +49,16 @@ public class DataClient {
         return call(s -> s.ping(PingRequest.newBuilder().setSender("T2 app-server").build()));
     }
 
-    public CreatedParty createParty(String joinCode, String name, String hostNickname, String hostSpotifyUserId) {
-        CreatePartyResponse r = call(s -> s.createParty(CreatePartyRequest.newBuilder()
+    /** @param hostSpotifyUserId null when the party is created without a Spotify login */
+    public CreatedParty createParty(String joinCode, String name, String hostNickname, PartyRules rules,
+                                    String hostSpotifyUserId) {
+        CreatePartyRequest.Builder request = CreatePartyRequest.newBuilder()
                 .setJoinCode(joinCode).setName(name).setHostNickname(hostNickname)
-                .setHostSpotifyUserId(hostSpotifyUserId).build()));
+                .setRules(rulesProto(rules));
+        if (hostSpotifyUserId != null) {
+            request.setHostSpotifyUserId(hostSpotifyUserId);
+        }
+        CreatePartyResponse r = call(s -> s.createParty(request.build()));
         CreatedParty created = new CreatedParty(partyView(r.getParty()), guestView(r.getHost()));
         cache.put(partyKey(joinCode), created.party());
         cache.put(guestKey(created.host().id()), created.host());
@@ -153,7 +160,22 @@ public class DataClient {
     }
 
     private static PartyView partyView(Party p) {
-        return new PartyView(p.getId(), p.getJoinCode(), p.getName(), Instant.ofEpochMilli(p.getCreatedAtMs()));
+        PartyRules rules = p.hasRules() ? rulesView(p.getRules()) : PartyRules.defaults();
+        return new PartyView(p.getId(), p.getJoinCode(), p.getName(), Instant.ofEpochMilli(p.getCreatedAtMs()), rules);
+    }
+
+    private static PartyRules rulesView(dk.via.partay.grpc.PartyRules r) {
+        return new PartyRules(r.getTheme().isEmpty() ? null : r.getTheme(), r.getExplicitFilter(),
+                r.getSongLimitPerGuest(), r.getQueueLocked());
+    }
+
+    private static dk.via.partay.grpc.PartyRules rulesProto(PartyRules rules) {
+        return dk.via.partay.grpc.PartyRules.newBuilder()
+                .setTheme(rules.theme() == null ? "" : rules.theme())
+                .setExplicitFilter(rules.explicitFilter())
+                .setSongLimitPerGuest(rules.songLimitPerGuest())
+                .setQueueLocked(rules.queueLocked())
+                .build();
     }
 
     private GuestView guestView(Guest g) {

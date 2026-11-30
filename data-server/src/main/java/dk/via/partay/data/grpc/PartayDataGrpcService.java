@@ -26,7 +26,6 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -87,16 +86,20 @@ public class PartayDataGrpcService extends PartayDataServiceGrpc.PartayDataServi
             require(request.getJoinCode(), "join_code");
             require(request.getName(), "name");
             require(request.getHostNickname(), "host_nickname");
-            require(request.getHostSpotifyUserId(), "host_spotify_user_id");
             PartyRules rules = request.hasRules()
                     ? ProtoMapper.fromProto(request.getRules())
-                    : new PartyRules(List.of(), false, 10, false);
+                    : PartyRules.defaults();
             if (rules.getSongLimitPerGuest() < 1 || rules.getSongLimitPerGuest() > 10) {
                 throw invalid("song_limit_per_guest must be between 1 and 10");
             }
+            if (rules.getTheme() != null && rules.getTheme().length() > 50) {
+                throw invalid("theme must be at most 50 characters");
+            }
             Instant now = now();
             PartyEntity party = parties.saveAndFlush(new PartyEntity(request.getJoinCode(), request.getName(), now, rules));
-            hostSpotify.saveAndFlush(new HostSpotifyEntity(party.getId(), request.getHostSpotifyUserId()));
+            if (!request.getHostSpotifyUserId().isBlank()) {
+                hostSpotify.saveAndFlush(new HostSpotifyEntity(party.getId(), request.getHostSpotifyUserId()));
+            }
             GuestEntity host = guests.saveAndFlush(new GuestEntity(UUID.randomUUID().toString(), party.getId(),
                     request.getHostNickname(), GuestEntity.Role.HOST, now));
             return CreatePartyResponse.newBuilder()
