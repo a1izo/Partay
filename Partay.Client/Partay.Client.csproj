@@ -1,16 +1,16 @@
-<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+<Project Sdk="Microsoft.NET.Sdk.Web">
 
+    <!--
+        Blazor Web App with interactive server rendering (Blazor Server), as in the inception document:
+        the pages run on the server and keep a SignalR connection to each phone. The server calls the
+        App Server over REST, so the browser never talks to the App Server directly.
+        No NuGet packages: everything comes from the ASP.NET Core shared framework.
+    -->
     <PropertyGroup>
         <TargetFramework>net10.0</TargetFramework>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
-        <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+        <RootNamespace>Partay.Client</RootNamespace>
     </PropertyGroup>
-
-    <ItemGroup>
-        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.11"/>
-        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.11" PrivateAssets="all"/>
-        <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.0" />
-    </ItemGroup>
 
 </Project>

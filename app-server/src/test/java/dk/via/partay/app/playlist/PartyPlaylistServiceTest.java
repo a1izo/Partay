@@ -98,4 +98,27 @@ class PartyPlaylistServiceTest {
         assertThrows(UnauthorizedException.class, () -> service.requireHost("nope"));
         assertThrows(UnauthorizedException.class, () -> service.requireForHost(7, "nope"));
     }
+
+    @Test
+    void retryMakesThePlaylistAfterAFailedFirstTryForTheSameHostOnly() {
+        when(tokens.accessToken("other")).thenReturn("tok2");
+        when(spotify.createPlaylist("tok", "Partay: Friday", "Made with Partay. Join code K7QX2M"))
+                .thenThrow(new UpstreamException(502, "down"))
+                .thenReturn(new SpotifyUserClient.Playlist("pl1", "url1"));
+
+        assertThrows(UpstreamException.class, () -> service.createFor(7, "Friday", "K7QX2M", SESSION));
+        assertThrows(ForbiddenException.class, () -> service.retryFor(7, "Friday", "K7QX2M", "other"));
+
+        PartyPlaylist playlist = service.retryFor(7, "Friday", "K7QX2M", SESSION);
+        assertEquals("pl1", playlist.playlistId());
+        // A second retry returns the same playlist and does not call Spotify again.
+        assertEquals(playlist, service.retryFor(7, "Friday", "K7QX2M", SESSION));
+        verify(spotify, org.mockito.Mockito.times(2)).createPlaylist("tok", "Partay: Friday",
+                "Made with Partay. Join code K7QX2M");
+    }
+
+    @Test
+    void retryForAPartyNobodyHostedIsForbidden() {
+        assertThrows(ForbiddenException.class, () -> service.retryFor(9, "X", "AAAAAA", SESSION));
+    }
 }

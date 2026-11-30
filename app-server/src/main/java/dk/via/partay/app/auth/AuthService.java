@@ -2,6 +2,7 @@ package dk.via.partay.app.auth;
 
 import dk.via.partay.app.error.BadRequestException;
 import dk.via.partay.app.error.ForbiddenException;
+import dk.via.partay.app.error.NotPremiumException;
 import dk.via.partay.app.error.UnauthorizedException;
 import dk.via.partay.app.error.UpstreamException;
 import dk.via.partay.app.spotify.SpotifyProperties;
@@ -77,7 +78,8 @@ public class AuthService {
      * Finishes a login. The state is used up even when Spotify reports an error, so a state never works twice.
      *
      * @throws BadRequestException  unknown, expired or used state, a missing code, or a login Spotify did not complete
-     * @throws ForbiddenException   the account is not Premium
+     * @throws NotPremiumException  the account is not Premium
+     * @throws ForbiddenException   Spotify refused the account, for example it is not on the app's user list
      */
     public HostSession completeLogin(String code, String state, String error) {
         Optional<String> verifier = state == null || state.isBlank() ? Optional.empty() : pendingLogins.consume(state);
@@ -98,7 +100,7 @@ public class AuthService {
         // missing we cannot check, so the login goes through: the app owner must be Premium in
         // Development Mode anyway. When it is there and is not premium, the host is rejected.
         if (profile.product() != null && !"premium".equalsIgnoreCase(profile.product())) {
-            throw new ForbiddenException("Spotify Premium is required to host");
+            throw new NotPremiumException("Spotify Premium is required to host");
         }
         if (profile.product() == null) {
             log.warn("[T2] Spotify did not report a product for {}, Premium not verified", profile.id());

@@ -1,6 +1,165 @@
 @page "/host/create"
+@inject PartayApiClient Api
+@inject HostSessionService Host
+@inject NavigationManager Nav
 
-<h1>Start a party</h1>
-<p style="color: var(--text-muted); font-size: 0.9rem;">
-    Coming in Sprint 3.
-</p>
+@* Figma: Host 2 Create party. UC1 step 5 (name, vibe, rules), 5a (empty name) and step 6 (create). US1, US8, US13. *@
+<PageTitle>Start a party · Partay</PageTitle>
+
+<h1 class="title">Start a party</h1>
+<p class="subtitle">Name it, pick a vibe and set the rules.</p>
+
+@if (error is not null)
+{
+    <div class="notice notice-error" role="alert">@error</div>
+}
+
+<div class="field">
+    <label class="label" for="party-name">Party name</label>
+    <input id="party-name" class="input @(nameMissing ? "invalid" : "")" maxlength="@MaxNameLength"
+           placeholder="Friday at Sam's" autocomplete="off"
+           @bind="name" @bind:event="oninput" @onkeydown="SubmitOnEnter" />
+    @if (nameMissing)
+    {
+        <p class="field-error">Give your party a name.</p>
+    }
+</div>
+
+<div class="field">
+    <span class="label">Party vibe</span>
+    <div class="vibes" role="radiogroup" aria-label="Party vibe">
+        @foreach (var v in Vibes.All)
+        {
+            var selected = v.Name == vibe;
+            <button type="button" role="radio" aria-checked="@(selected ? "true" : "false")"
+                    class="vibe-chip @(selected ? "selected" : "")" @onclick="() => PickVibe(v.Name)">
+                <span class="swatch" style="background: linear-gradient(135deg, @v.Glow1, @v.Glow2)"></span>
+                @v.Name
+            </button>
+        }
+    </div>
+</div>
+
+<div class="card rules">
+    <div class="rule">
+        <div>
+            <div class="rule-title">Songs per guest</div>
+            <div class="caption">Max songs each guest can have queued at once</div>
+        </div>
+        <div class="stepper" aria-label="Songs per guest">
+            <button type="button" aria-label="Fewer songs" disabled="@(songLimit <= MinSongs)"
+                    @onclick="() => songLimit--">−</button>
+            <span>@songLimit</span>
+            <button type="button" aria-label="More songs" disabled="@(songLimit >= MaxSongs)"
+                    @onclick="() => songLimit++">+</button>
+        </div>
+    </div>
+    <div class="divider"></div>
+    <div class="rule">
+        <div>
+            <div class="rule-title">Filter explicit songs</div>
+            <div class="caption">Hide songs marked explicit on Spotify</div>
+        </div>
+        <button type="button" role="switch" aria-checked="@(explicitFilter ? "true" : "false")"
+                aria-label="Filter explicit songs" class="toggle @(explicitFilter ? "on" : "")"
+                @onclick="() => explicitFilter = !explicitFilter">
+            <span class="knob"></span>
+        </button>
+    </div>
+</div>
+
+<div class="actions">
+    <button class="btn btn-primary" disabled="@busy" @onclick="StartParty">
+        @(busy ? "Starting…" : "Start the party")
+    </button>
+</div>
+
+@code {
+    private const int MaxNameLength = 60;
+    private const int MinSongs = 1;
+    private const int MaxSongs = 10;      // PartyRules.MAX_SONG_LIMIT on the App Server
+    private const int MaxNicknameLength = 30; // guest.nickname is VARCHAR(30)
+
+    private string name = "";
+    private string vibe = Vibes.Default.Name;
+    private int songLimit = 3;
+    private bool explicitFilter;
+    private bool nameMissing;
+    private bool busy;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Host.LoadAsync();
+        if (!Host.IsSignedIn)
+        {
+            Nav.NavigateTo("/", replace: true);
+            return;
+        }
+        Host.SetPreviewVibe(vibe);
+    }
+
+    private void PickVibe(string picked)
+    {
+        vibe = picked;
+        Host.SetPreviewVibe(picked); // the background shows the vibe straight away
+    }
+
+    private async Task SubmitOnEnter(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await StartParty();
+        }
+    }
+
+    private async Task StartParty()
+    {
+        if (busy)
+        {
+            return;
+        }
+        error = null;
+        var trimmed = name.Trim();
+        nameMissing = trimmed.Length == 0; // UC1 5a
+        if (nameMissing)
+        {
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var nickname = string.IsNullOrWhiteSpace(Host.DisplayName) ? "Host" : Host.DisplayName.Trim();
+            if (nickname.Length > MaxNicknameLength)
+            {
+                nickname = nickname[..MaxNicknameLength];
+            }
+
+            var result = await Api.CreatePartyAsync(
+                new CreatePartyRequest(trimmed, nickname, vibe, explicitFilter, songLimit));
+
+            if (result.Status == System.Net.HttpStatusCode.Unauthorized)
+            {
+                // The host session is gone, for example after an App Server restart
+                await Host.SignOutAsync();
+                Nav.NavigateTo("/?login=expired", replace: true);
+                return;
+            }
+            if (!result.IsOk || result.Value is null)
+            {
+                error = result.Error;
+                return;
+            }
+
+            var party = result.Value;
+            // PlaylistUrl is null when Spotify failed after the party was stored (UC1 6a)
+            await Host.SetPartyAsync(new HostParty(party.JoinCode, party.Name, vibe, party.PlaylistUrl));
+            Nav.NavigateTo("/host/code");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

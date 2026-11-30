@@ -1,11 +1,20 @@
+/* Partay design tokens, from the Figma variables (Color, Spacing, Radius) and text styles. */
 :root {
-    --bg-outer: #09090b;
-    --bg-app: #121216;
-    --bg-surface: #18181b;
-    --border-color: #27272a;
-    --accent: #1db954;
-    --text-main: #f4f4f5;
-    --text-muted: #a1a1aa;
+    --ink: #fff6e8;
+    --ink-muted: #a8a3b5;
+    --butter: #f6d970;
+    --on-butter: #0c0b10;
+    --pink: #ff5c8a;
+    --mint: #4de3b5;
+    --glass: rgba(255, 255, 255, 0.07);
+    --glass-strong: rgba(255, 255, 255, 0.11);
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --radius-sm: 12px;
+    --radius-md: 20px;
+    --radius-lg: 28px;
+    --radius-pill: 999px;
+    --serif: "Instrument Serif", Georgia, serif;
+    --sans: "Instrument Sans", -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 * {
@@ -15,7 +24,209 @@
 html, body {
     margin: 0;
     padding: 0;
-    background-color: var(--bg-outer);
-    color: var(--text-main);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background-color: #050407;
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    -webkit-font-smoothing: antialiased;
+}
+
+h1:focus {
+    outline: none;
+}
+
+/* Text styles */
+.title {
+    font-family: var(--serif);
+    font-weight: 400;
+    font-size: 38px;
+    line-height: 1.05;
+    margin: 0 0 6px;
+}
+
+.subtitle {
+    color: var(--ink-muted);
+    margin: 0 0 24px;
+    line-height: 1.4;
+}
+
+.eyebrow {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink);
+    opacity: 0.85;
+}
+
+.label {
+    display: block;
+    font-weight: 600;
+    margin: 0 0 10px;
+}
+
+.caption {
+    font-size: 13px;
+    color: var(--ink-muted);
+    line-height: 1.4;
+}
+
+.wordmark {
+    font-family: "Shrikhand", var(--serif);
+    color: var(--butter);
+    font-size: 76px;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    margin: 0;
+}
+
+/* Buttons */
+.btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    height: 52px;
+    border-radius: var(--radius-pill);
+    border: 1px solid transparent;
+    font-family: var(--sans);
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    transition: transform 0.1s ease, opacity 0.2s ease;
+}
+
+.btn:active {
+    transform: scale(0.98);
+}
+
+.btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.btn-primary {
+    background: var(--butter);
+    color: var(--on-butter);
+}
+
+.btn-glass {
+    background: var(--glass-strong);
+    border-color: var(--glass-border);
+    color: var(--ink);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+}
+
+.btn-ghost {
+    background: transparent;
+    color: var(--ink);
+    border-color: var(--glass-border);
+}
+
+.btn-small {
+    width: auto;
+    flex-shrink: 0;
+    white-space: nowrap;
+    height: 36px;
+    padding: 0 16px;
+    font-size: 13px;
+}
+
+.actions {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 24px;
+}
+
+/* Glass card */
+.card {
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-md);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    padding: 16px;
+}
+
+/* Inputs */
+.input {
+    width: 100%;
+    height: 52px;
+    padding: 0 18px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--glass-border);
+    background: var(--glass);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    outline: none;
+}
+
+.input::placeholder {
+    color: var(--ink-muted);
+}
+
+.input:focus {
+    border-color: var(--butter);
+}
+
+.input.invalid {
+    border-color: var(--pink);
+}
+
+.field {
+    margin-bottom: 22px;
+}
+
+.field-error {
+    color: var(--pink);
+    font-size: 13px;
+    margin: 8px 0 0 4px;
+}
+
+/* Notices */
+.notice {
+    border-radius: var(--radius-sm);
+    padding: 12px 14px;
+    font-size: 13px;
+    line-height: 1.4;
+    margin-bottom: 16px;
+    border: 1px solid;
+}
+
+.notice-error {
+    background: rgba(255, 92, 138, 0.12);
+    border-color: rgba(255, 92, 138, 0.45);
+}
+
+.notice-warn {
+    background: rgba(246, 217, 112, 0.1);
+    border-color: rgba(246, 217, 112, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+#blazor-error-ui {
+    display: none;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 12px 16px;
+    background: var(--pink);
+    color: var(--on-butter);
+    z-index: 1000;
+    text-align: center;
+}
+
+#blazor-error-ui .reload {
+    color: inherit;
+    font-weight: 600;
 }

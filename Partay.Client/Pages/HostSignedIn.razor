@@ -1,0 +1,41 @@
+@page "/host/signed-in"
+@inject PartayApiClient Api
+@inject HostSessionService Host
+@inject NavigationManager Nav
+
+@* The App Server sends the browser here after the Spotify login, with ?ticket=... or ?error=...
+   The ticket works once; the Blazor server swaps it for the host session. *@
+<PageTitle>Signing in · Partay</PageTitle>
+
+<div class="center-page">
+    <h1 class="title">Signing you in…</h1>
+    <p class="subtitle">Checking your Spotify account.</p>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "ticket")]
+    public string? Ticket { get; set; }
+
+    [SupplyParameterFromQuery(Name = "error")]
+    public string? Error { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!string.IsNullOrEmpty(Error) || string.IsNullOrEmpty(Ticket))
+        {
+            // UC1 3a, 3b, 4a, 4b: back to the start page with the reason
+            Nav.NavigateTo($"/?login={Uri.EscapeDataString(Error ?? "expired")}", replace: true);
+            return;
+        }
+
+        var result = await Api.RedeemLoginTicketAsync(Ticket);
+        if (!result.IsOk || result.Value is null)
+        {
+            Nav.NavigateTo("/?login=expired", replace: true);
+            return;
+        }
+
+        await Host.SignInAsync(result.Value);
+        Nav.NavigateTo("/host/create", replace: true);
+    }
+}
