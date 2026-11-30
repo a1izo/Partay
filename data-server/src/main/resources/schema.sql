@@ -3,7 +3,12 @@ CREATE TABLE IF NOT EXISTS party (
   join_code   CHAR(6)      NOT NULL,
   name        VARCHAR(100) NOT NULL,
   created_at  TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  CONSTRAINT uq_party_join_code UNIQUE (join_code)
+  rule_theme            VARCHAR(500) NOT NULL DEFAULT '',
+  rule_explicit_filter  BOOLEAN      NOT NULL DEFAULT FALSE,
+  rule_song_limit       INT          NOT NULL DEFAULT 10,
+  rule_is_private       BOOLEAN      NOT NULL DEFAULT FALSE,
+  CONSTRAINT uq_party_join_code UNIQUE (join_code),
+  CONSTRAINT ck_party_song_limit CHECK (rule_song_limit BETWEEN 1 AND 10)
 );
 
 CREATE TABLE IF NOT EXISTS guest (
