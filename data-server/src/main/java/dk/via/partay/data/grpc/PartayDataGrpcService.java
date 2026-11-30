@@ -2,6 +2,7 @@ package dk.via.partay.data.grpc;
 
 import dk.via.partay.data.entity.GuestEntity;
 import dk.via.partay.data.entity.PartyEntity;
+import dk.via.partay.data.entity.PartyRules;
 import dk.via.partay.data.entity.QueueItemEntity;
 import dk.via.partay.data.entity.VoteId;
 import dk.via.partay.data.repository.GuestRepository;
@@ -23,6 +24,7 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -80,8 +82,14 @@ public class PartayDataGrpcService extends PartayDataServiceGrpc.PartayDataServi
             require(request.getJoinCode(), "join_code");
             require(request.getName(), "name");
             require(request.getHostNickname(), "host_nickname");
+            PartyRules rules = request.hasRules()
+                    ? ProtoMapper.fromProto(request.getRules())
+                    : new PartyRules(List.of(), false, 10, false);
+            if (rules.getSongLimitPerGuest() < 1 || rules.getSongLimitPerGuest() > 10) {
+                throw invalid("song_limit_per_guest must be between 1 and 10");
+            }
             Instant now = now();
-            PartyEntity party = parties.saveAndFlush(new PartyEntity(request.getJoinCode(), request.getName(), now));
+            PartyEntity party = parties.saveAndFlush(new PartyEntity(request.getJoinCode(), request.getName(), now, rules));
             GuestEntity host = guests.saveAndFlush(new GuestEntity(UUID.randomUUID().toString(), party.getId(),
                     request.getHostNickname(), GuestEntity.Role.HOST, now));
             return CreatePartyResponse.newBuilder()
