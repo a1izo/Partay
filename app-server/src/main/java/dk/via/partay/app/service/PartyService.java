@@ -6,6 +6,7 @@ import dk.via.partay.app.error.ForbiddenException;
 import dk.via.partay.app.error.NotFoundException;
 import dk.via.partay.app.grpc.DataClient;
 import dk.via.partay.app.model.GuestView;
+import dk.via.partay.app.model.PartyRules;
 import dk.via.partay.app.model.PartyView;
 import org.springframework.stereotype.Service;
 
@@ -31,15 +32,27 @@ public class PartyService {
     public record Member(PartyView party, GuestView guest) {
     }
 
+    /** A party with the default rules and no linked Spotify host (demo page, scripts, mock mode). */
     public DataClient.CreatedParty createParty(String rawName, String rawHostNickname) {
+        return createParty(rawName, rawHostNickname, PartyRules.defaults(), null);
+    }
+
+    /**
+     * @param hostSpotifyUserId the Spotify user of the logged-in host, taken from the host session, or null when
+     *                          the party is created without a Spotify login
+     */
+    public DataClient.CreatedParty createParty(String rawName, String rawHostNickname, PartyRules rawRules,
+                                               String hostSpotifyUserId) {
         String name = trim(rawName);
         if (name.isEmpty() || name.length() > 100) {
             throw new BadRequestException("Party name must be 1 to 100 characters");
         }
         String hostNickname = validNickname(rawHostNickname);
+        PartyRules rules = validRules(rawRules);
+        String spotifyUserId = hostSpotifyUserId == null || hostSpotifyUserId.isBlank() ? null : hostSpotifyUserId.trim();
         for (int attempt = 1; ; attempt++) {
             try {
-                return data.createParty(codes.next(), name, hostNickname);
+                return data.createParty(codes.next(), name, hostNickname, rules, spotifyUserId);
             } catch (ConflictException e) {
                 // The only unique key a new party can hit is the join code: try another one.
                 if (attempt == MAX_JOIN_CODE_ATTEMPTS) {
@@ -109,6 +122,19 @@ public class PartyService {
             throw new BadRequestException("Nickname must be 1 to 30 characters: letters, digits, space, _ or -");
         }
         return nickname;
+    }
+
+    static PartyRules validRules(PartyRules raw) {
+        PartyRules rules = raw == null ? PartyRules.defaults() : raw;
+        String theme = trim(rules.theme());
+        if (theme.length() > PartyRules.MAX_THEME_LENGTH) {
+            throw new BadRequestException("Theme must be at most " + PartyRules.MAX_THEME_LENGTH + " characters");
+        }
+        if (rules.songLimitPerGuest() < 1 || rules.songLimitPerGuest() > PartyRules.MAX_SONG_LIMIT) {
+            throw new BadRequestException("Songs per guest must be 1 to " + PartyRules.MAX_SONG_LIMIT);
+        }
+        return new PartyRules(theme.isEmpty() ? null : theme, rules.explicitFilter(), rules.songLimitPerGuest(),
+                rules.queueLocked());
     }
 
     private static String trim(String s) {

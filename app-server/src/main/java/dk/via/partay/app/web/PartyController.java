@@ -3,6 +3,7 @@ package dk.via.partay.app.web;
 import dk.via.partay.app.error.UnauthorizedException;
 import dk.via.partay.app.grpc.DataClient;
 import dk.via.partay.app.model.GuestView;
+import dk.via.partay.app.model.PartyRules;
 import dk.via.partay.app.model.PartyView;
 import dk.via.partay.app.playlist.PartyPlaylist;
 import dk.via.partay.app.playlist.PartyPlaylistService;
@@ -41,19 +42,26 @@ public class PartyController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Create a party",
-            description = "The host gets a 6-character join code and a guestId. With the X-Host-Session header "
-                    + "the party also gets a private playlist on the host's Spotify account, and the response "
-                    + "carries playlistId and playlistUrl. Without the header there is no playlist and the "
-                    + "response has no playlist fields. If Spotify fails after the party exists, the party is "
-                    + "kept and the playlist fields are missing. 401: unknown host session.")
+            description = "The host gets a 6-character join code and a guestId. Optional rules: theme (one label), "
+                    + "explicitFilter, songLimitPerGuest (1 to 10, default 3). With the X-Host-Session header "
+                    + "the party stores the host's Spotify user and gets a private playlist on the host's "
+                    + "Spotify account, and the response carries playlistId and playlistUrl. Without the header "
+                    + "there is no playlist and the response has no playlist fields. If Spotify fails after the "
+                    + "party exists, the party is kept and the playlist fields are missing. 401: unknown host session.")
     public PartyResponse create(
             @Valid @RequestBody CreatePartyRequest request,
             @Parameter(description = "Optional. hostSessionId from the Spotify login (/api/auth/login).")
             @RequestHeader(value = "X-Host-Session", required = false) String hostSessionId) {
+        String hostSpotifyUserId = null;
         if (hostSessionId != null) {
-            playlists.requireHost(hostSessionId); // 401 before any party exists
+            hostSpotifyUserId = playlists.requireHost(hostSessionId); // 401 before any party exists
         }
-        DataClient.CreatedParty created = parties.createParty(request.name(), request.hostNickname());
+        PartyRules rules = new PartyRules(request.theme(),
+                request.explicitFilter() != null && request.explicitFilter(),
+                request.songLimitPerGuest() == null ? PartyRules.DEFAULT_SONG_LIMIT : request.songLimitPerGuest(),
+                false);
+        DataClient.CreatedParty created = parties.createParty(request.name(), request.hostNickname(), rules,
+                hostSpotifyUserId);
         PartyView p = created.party();
         GuestView host = created.host();
         GuestSummary hostSummary = new GuestSummary(host.id(), host.nickname(), host.role());
@@ -68,14 +76,16 @@ public class PartyController {
             }
         }
         return new PartyResponse(p.id(), p.joinCode(), p.name(), p.createdAt(), hostSummary,
-                playlist == null ? null : playlist.playlistId(), playlist == null ? null : playlist.playlistUrl());
+                playlist == null ? null : playlist.playlistId(), playlist == null ? null : playlist.playlistUrl(),
+                p.rules());
     }
 
     @GetMapping("/{joinCode}")
-    @Operation(summary = "Look up a party by join code", description = "Join codes are case-insensitive.")
+    @Operation(summary = "Look up a party by join code", description = "Join codes are case-insensitive. "
+            + "The response carries the party rules.")
     public PartyResponse get(@PathVariable String joinCode) {
         PartyView p = parties.getParty(joinCode);
-        return new PartyResponse(p.id(), p.joinCode(), p.name(), p.createdAt(), null);
+        return new PartyResponse(p.id(), p.joinCode(), p.name(), p.createdAt(), null, null, null, p.rules());
     }
 
     @GetMapping("/{joinCode}/playlist")

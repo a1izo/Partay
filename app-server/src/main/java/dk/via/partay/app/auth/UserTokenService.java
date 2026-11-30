@@ -45,6 +45,13 @@ public class UserTokenService {
         }
     }
 
+    /** @throws UnauthorizedException when the session is unknown */
+    public String spotifyUserId(String hostSessionId) {
+        return sessions.find(hostSessionId)
+                .orElseThrow(() -> new UnauthorizedException("Unknown host session"))
+                .spotifyUserId();
+    }
+
     private void refresh(HostSession session) {
         try {
             SpotifyUserClient.UserTokens tokens = spotify.refresh(session.refreshToken());
