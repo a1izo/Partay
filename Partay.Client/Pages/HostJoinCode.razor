@@ -1,6 +1,114 @@
 @page "/host/code"
+@inject PartayApiClient Api
+@inject HostSessionService Host
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject IOptions<PartayOptions> Options
 
-<h1>Your party is live</h1>
-<p style="color: var(--text-muted); font-size: 0.9rem;">
-    Coming in Sprint 3.
-</p>
+@* Figma: Host 3 Join code. UC1 step 6 postcondition: the join code and QR code show on the host's screen.
+   UC1 6a: the playlist failed, the party is kept and the host can try again. US1, US2. *@
+<PageTitle>Your party is live · Partay</PageTitle>
+
+@if (Host.Party is { } party)
+{
+    <h1 class="title">Your party is live</h1>
+    <p class="subtitle">Share the code with your guests.</p>
+
+    @if (party.PlaylistUrl is null)
+    {
+        <div class="notice notice-warn" role="status">
+            <span>@(retryError ?? "Spotify didn't make your party playlist. The party still works.")</span>
+            <button class="btn btn-ghost btn-small" disabled="@retrying" @onclick="RetryPlaylist">
+                @(retrying ? "Trying…" : "Try again")
+            </button>
+        </div>
+    }
+
+    <div class="card code-card">
+        <div class="eyebrow muted">Join code</div>
+        <div class="join-code" aria-label="Join code @string.Join(" ", party.JoinCode.ToCharArray())">@party.JoinCode</div>
+        <div class="qr" id="join-qr" role="img" aria-label="QR code that opens the join page"></div>
+        <div class="caption">Or scan the QR code</div>
+    </div>
+
+    @if (shareNote is not null)
+    {
+        <p class="caption center" role="status">@shareNote</p>
+    }
+
+    <div class="actions">
+        <a class="btn btn-primary" href="host/queue">Open the queue</a>
+        <button class="btn btn-glass" @onclick="Share">Share the code</button>
+    </div>
+}
+
+@code {
+    private bool retrying;
+    private string? retryError;
+    private string? shareNote;
+    private bool qrDrawn;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Host.LoadAsync();
+        if (!Host.IsSignedIn || Host.Party is null || string.IsNullOrEmpty(Host.Party.JoinCode))
+        {
+            Nav.NavigateTo("/", replace: true);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!qrDrawn && Host.Party is not null)
+        {
+            qrDrawn = await JS.InvokeAsync<bool>("partay.renderQr", "join-qr", JoinUrl);
+        }
+    }
+
+    /// <summary>The link in the QR code. Guests land on the join page with the code filled in (UC2 step 1).</summary>
+    private string JoinUrl
+    {
+        get
+        {
+            var configured = Options.Value.GuestJoinBaseUrl;
+            var baseUrl = string.IsNullOrWhiteSpace(configured) ? Nav.BaseUri : configured;
+            return $"{baseUrl.TrimEnd('/')}/join?code={Uri.EscapeDataString(Host.Party!.JoinCode)}";
+        }
+    }
+
+    private async Task RetryPlaylist()
+    {
+        retrying = true;
+        retryError = null;
+        try
+        {
+            var party = Host.Party!;
+            var result = await Api.RetryPlaylistAsync(party.JoinCode);
+            if (result.IsOk && result.Value is not null)
+            {
+                await Host.SetPartyAsync(party with { PlaylistUrl = result.Value.PlaylistUrl });
+            }
+            else
+            {
+                retryError = "Spotify still didn't make the playlist. Try again in a moment.";
+            }
+        }
+        finally
+        {
+            retrying = false;
+        }
+    }
+
+    private async Task Share()
+    {
+        var party = Host.Party!;
+        var outcome = await JS.InvokeAsync<string>("partay.share", $"Join {party.Name} on Partay",
+            $"Join {party.Name} on Partay with the code {party.JoinCode}:", JoinUrl);
+        shareNote = outcome switch
+        {
+            "copied" => "Link copied. Paste it in your group chat.",
+            "failed" => $"Couldn't share. The code is {party.JoinCode}.",
+            _ => null,
+        };
+    }
+}

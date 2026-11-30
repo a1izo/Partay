@@ -1,30 +1,31 @@
 @inherits LayoutComponentBase
-@inject Partay.Client.Services.GuestSessionService Session
+@inject HostSessionService Host
 @implements IDisposable
 
+@* 390 px phone shell. The background glows follow the party vibe; the Figma screens have no tab bar. *@
 <div class="viewport-wrapper">
-    <div class="phone-shell">
-        <header class="top-bar">
-            <a href="" class="brand-logo" style="text-decoration: none;">Partay</a>
-            @if (!string.IsNullOrEmpty(Session.JoinCode))
-            {
-                <span class="room-badge">#@Session.JoinCode</span>
-            }
-        </header>
-
+    <div class="phone-shell" style="@Vibes.CssVariables(Vibes.Find(Host.CurrentVibe))">
+        <div class="glow glow-1"></div>
+        <div class="glow glow-2"></div>
+        <div class="glow glow-3"></div>
         <main class="content-area">
             @Body
         </main>
-
-        <nav class="bottom-nav">
-            <NavLink href="queue" class="nav-item">Queue</NavLink>
-            <NavLink href="search" class="nav-item">Search</NavLink>
-            <NavLink href="party" class="nav-item">Party</NavLink>
-        </nav>
     </div>
 </div>
 
+<div id="blazor-error-ui">
+    Something went wrong. <a href="" class="reload">Reload</a>
+</div>
+
 @code {
-    protected override void OnInitialized() => Session.OnSessionChanged += StateHasChanged;
-    public void Dispose() => Session.OnSessionChanged -= StateHasChanged;
+    protected override async Task OnInitializedAsync()
+    {
+        Host.OnChanged += OnHostChanged;
+        await Host.LoadAsync();
+    }
+
+    private void OnHostChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Host.OnChanged -= OnHostChanged;
 }

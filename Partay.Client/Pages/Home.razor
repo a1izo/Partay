@@ -1,25 +1,67 @@
 ﻿@page "/"
-@inject Partay.Client.Services.PartayApiClient Api
+@page "/host"
+@inject PartayApiClient Api
+@inject HostSessionService Host
+@inject NavigationManager Nav
+@inject IOptions<PartayOptions> Options
 
-<h2>Welcome to Partay</h2>
-<p style="color: var(--text-muted); font-size: 0.9rem;">
-    Create or join a party to start queuing songs.
-</p>
+@* Figma: Host 1 Welcome (home). UC1 steps 1 and 2: the host chooses Create party and is sent to Spotify. *@
+<PageTitle>Partay</PageTitle>
 
-<div style="padding: 12px; border-radius: 8px; background: var(--bg-surface); border: 1px solid var(--border-color); margin-top: 16px;">
-    <strong>App Server Status</strong>
-    <p style="margin: 6px 0 0; font-size: 0.85rem; color: @StatusColor;">
-        @statusMessage
-    </p>
+<div class="home">
+    <div class="eyebrow">The party queue app</div>
+
+    <div class="hero">
+        <Wordmark />
+        <h1 class="headline">Everyone picks the <em>next</em> song.</h1>
+        <p class="subtitle">Join with a code, add songs and vote. No account needed.</p>
+    </div>
+
+    @if (loginError is not null)
+    {
+        <div class="notice notice-error" role="alert">@loginError</div>
+    }
+    @if (!serverUp)
+    {
+        <div class="notice notice-error" role="alert">Partay can't reach its server right now. Try again in a moment.</div>
+    }
+
+    <div class="actions">
+        <a class="btn btn-primary" href="join">Join a party</a>
+        @if (Host.IsSignedIn && Host.Party is not null)
+        {
+            <a class="btn btn-glass" href="host/code">Back to @Host.Party.Name</a>
+        }
+        else if (Host.IsSignedIn)
+        {
+            <a class="btn btn-glass" href="host/create">Start a party</a>
+        }
+        else
+        {
+            <button class="btn btn-glass" @onclick="HostWithSpotify">Host with Spotify</button>
+        }
+        <p class="caption center">Hosting needs Spotify Premium.</p>
+    </div>
 </div>
 
 @code {
-    private bool isHealthy;
-    private string statusMessage = "Checking connection...";
-    private string StatusColor => isHealthy ? "var(--accent)" : "#ef4444";
+    [SupplyParameterFromQuery(Name = "login")]
+    public string? LoginError { get; set; }
+
+    private string? loginError;
+    private bool serverUp = true;
 
     protected override async Task OnInitializedAsync()
     {
-        (isHealthy, statusMessage) = await Api.CheckHealthAsync();
+        await Host.LoadAsync();
+        loginError = LoginMessages.For(LoginError);
+        (serverUp, _) = await Api.CheckHealthAsync();
+    }
+
+    // The login runs on the App Server (PKCE). It sends the browser back to /host/signed-in.
+    private void HostWithSpotify()
+    {
+        var baseUrl = Options.Value.AppServerPublicUrl.TrimEnd('/');
+        Nav.NavigateTo($"{baseUrl}/api/auth/login", forceLoad: true);
     }
 }

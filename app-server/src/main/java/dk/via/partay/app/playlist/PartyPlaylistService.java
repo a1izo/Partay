@@ -9,6 +9,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The Spotify playlist of a party, kept on the host's account. The playlist is private and the host
@@ -22,6 +24,8 @@ public class PartyPlaylistService {
     private final PartyPlaylistStore store;
     private final SpotifyUserClient spotify;
     private final UserTokenService tokens;
+    /** party id -> host session that created it, so only that host can retry a failed playlist (UC1 6a). */
+    private final Map<Long, String> hosts = new ConcurrentHashMap<>();
 
     public PartyPlaylistService(PartyPlaylistStore store, SpotifyUserClient spotify, UserTokenService tokens) {
         this.store = store;
@@ -42,6 +46,7 @@ public class PartyPlaylistService {
     /** Creates the private playlist on the host's account and remembers it for the party. */
     public PartyPlaylist createFor(long partyId, String partyName, String joinCode, String hostSessionId) {
         String sessionId = hostSessionId.trim();
+        hosts.put(partyId, sessionId);
         String accessToken = tokens.accessToken(sessionId);
         SpotifyUserClient.Playlist created = spotify.createPlaylist(accessToken, "Partay: " + partyName,
                 "Made with Partay. Join code " + joinCode);
@@ -76,5 +81,21 @@ public class PartyPlaylistService {
             throw new ForbiddenException("Only the host of this party can read its playlist");
         }
         return playlist;
+    }
+
+    /**
+     * Tries again to create the playlist of a party whose playlist failed (UC1 6a). Returns the existing
+     * playlist when there already is one.
+     *
+     * @throws dk.via.partay.app.error.UnauthorizedException host session unknown
+     * @throws ForbiddenException                             the session did not create this party
+     */
+    public PartyPlaylist retryFor(long partyId, String partyName, String joinCode, String hostSessionId) {
+        requireHost(hostSessionId);
+        String owner = hosts.get(partyId);
+        if (owner == null || !owner.equals(hostSessionId.trim())) {
+            throw new ForbiddenException("Only the host who created this party can make its playlist");
+        }
+        return store.find(partyId).orElseGet(() -> createFor(partyId, partyName, joinCode, hostSessionId));
     }
 }
