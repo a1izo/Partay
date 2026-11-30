@@ -28,16 +28,17 @@ public final class ProtoMapper {
     }
 
     public static dk.via.partay.grpc.PartyRules toProto(PartyRules r) {
+        PartyRules rules = r == null ? PartyRules.defaults() : r;
         return dk.via.partay.grpc.PartyRules.newBuilder()
-                .addAllTheme(r.getTheme())
-                .setExplicitFilter(r.isExplicitFilter())
-                .setSongLimitPerGuest(r.getSongLimitPerGuest())
-                .setIsPrivate(r.isPrivate())
+                .setTheme(rules.getTheme() == null ? "" : rules.getTheme())
+                .setExplicitFilter(rules.isExplicitFilter())
+                .setSongLimitPerGuest(rules.getSongLimitPerGuest())
+                .setQueueLocked(rules.isQueueLocked())
                 .build();
     }
 
     public static PartyRules fromProto(dk.via.partay.grpc.PartyRules r) {
-        return new PartyRules(r.getThemeList(), r.getExplicitFilter(), r.getSongLimitPerGuest(), r.getIsPrivate());
+        return new PartyRules(r.getTheme(), r.getExplicitFilter(), r.getSongLimitPerGuest(), r.getQueueLocked());
     }
 
     public static Guest toProto(GuestEntity e) {
@@ -47,6 +48,8 @@ public final class ProtoMapper {
                 .setNickname(e.getNickname())
                 .setRole(toProto(e.getRole()))
                 .setJoinedAtMs(e.getJoinedAt().toEpochMilli())
+                .setAnonymous(e.isAnonymous())
+                .setBlocked(e.isBlocked())
                 .build();
     }
 

@@ -68,7 +68,7 @@ Guests identify themselves with the `X-Guest-Id` header (the `guestId` from crea
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/health` | T2 → gRPC Ping → T3 → `SELECT 1`. 503 if a tier is down |
-| POST | `/api/parties` | `{name, hostNickname, hostSpotifyUserId}` (403 without a linked Spotify user) → 201 with `joinCode` and the host's `guestId` |
+| POST | `/api/parties` | `{name, hostNickname, theme?, explicitFilter?, songLimitPerGuest?}` → 201 with `joinCode`, the host's `guestId` and the rules (songLimitPerGuest 1–10, default 3). Optional header `X-Host-Session`: stores the host's Spotify user and creates the private party playlist |
 | GET | `/api/parties/{joinCode}` | 404 for an unknown code. Codes are case-insensitive |
 | POST | `/api/parties/{joinCode}/guests` | `{nickname}` → 201 with `guestId`. 409 if the nickname is taken (case-insensitive) |
 | GET | `/api/search?q=&limit=` | q 2–100 chars, limit 1–10 (default 5). Cached 60 s, response says `cached` and `tookMs` |
@@ -95,6 +95,8 @@ in-process gRPC channel). The integration test skips itself when Docker is not r
 | `Public Key Retrieval is not allowed` | MySQL 8.4 auth | Keep `allowPublicKeyRetrieval=true&useSSL=false` in the JDBC URL |
 | `Communications link failure` | MySQL not ready or wrong port | Wait for `run-db.ps1` to report it is up, check `DB_PORT` |
 | Port 3306 in use | Another local MySQL | Set `DB_PORT=3307` in `.env`, rerun `run-db.ps1` |
+| `Unknown column` or `doesn't have a default value` in T3 | The local database has the old schema | Reset it once: `docker compose down -v`, then `run-db.ps1` |
+| Requests take 0.5 s longer | Redis is not running | `run-db.ps1` starts MySQL and Redis with `docker compose up -d` |
 | T2 returns 503 data-server unavailable | T3 not running or wrong port | Start T3 first, check `DATA_SERVER_PORT` |
 | All gRPC calls fail with DEADLINE_EXCEEDED after a minute | Deadline set on the shared stub | Deadlines are set per call in `DataClient`; keep it that way |
 | Spotify 400 `invalid_client` | Wrong ID or secret | Copy them from the dashboard again, restart T2 |

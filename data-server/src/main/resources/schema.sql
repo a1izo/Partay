@@ -1,14 +1,16 @@
+-- Tables are created only when missing. After a schema change, reset the local database once:
+-- docker compose down -v, then scripts/run-db.ps1.
 CREATE TABLE IF NOT EXISTS party (
   id          BIGINT AUTO_INCREMENT PRIMARY KEY,
   join_code   CHAR(6)      NOT NULL,
   name        VARCHAR(100) NOT NULL,
   created_at  TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  rule_theme            VARCHAR(500) NOT NULL DEFAULT '',
-  rule_explicit_filter  BOOLEAN      NOT NULL DEFAULT FALSE,
-  rule_song_limit       INT          NOT NULL DEFAULT 10,
-  rule_is_private       BOOLEAN      NOT NULL DEFAULT FALSE,
+  theme                 VARCHAR(50)  NULL,
+  explicit_filter       BOOLEAN      NOT NULL DEFAULT FALSE,
+  song_limit_per_guest  INT          NOT NULL DEFAULT 3,
+  queue_locked          BOOLEAN      NOT NULL DEFAULT FALSE,
   CONSTRAINT uq_party_join_code UNIQUE (join_code),
-  CONSTRAINT ck_party_song_limit CHECK (rule_song_limit BETWEEN 1 AND 10)
+  CONSTRAINT ck_party_song_limit CHECK (song_limit_per_guest BETWEEN 1 AND 10)
 );
 
 CREATE TABLE IF NOT EXISTS guest (
@@ -17,6 +19,8 @@ CREATE TABLE IF NOT EXISTS guest (
   nickname    VARCHAR(30)  NOT NULL,
   role        VARCHAR(10)  NOT NULL,
   joined_at   TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  anonymous   BOOLEAN      NOT NULL DEFAULT FALSE,
+  blocked     BOOLEAN      NOT NULL DEFAULT FALSE,
   CONSTRAINT fk_guest_party FOREIGN KEY (party_id) REFERENCES party(id) ON DELETE CASCADE,
   CONSTRAINT uq_guest_nickname UNIQUE (party_id, nickname),
   CONSTRAINT ck_guest_role CHECK (role IN ('HOST', 'GUEST'))

@@ -87,6 +87,51 @@ class PartayDataGrpcServiceIT {
     }
 
     @Test
+    void aPartyWithoutRulesOrSpotifyUserGetsTheDefaults() {
+        String code = newCode();
+        CreatePartyResponse r = stub.createParty(CreatePartyRequest.newBuilder()
+                .setJoinCode(code).setName("No login").setHostNickname("Sofia").build());
+
+        PartyRules rules = stub.getPartyByJoinCode(GetPartyByJoinCodeRequest.newBuilder().setJoinCode(code).build())
+                .getRules();
+        assertEquals("", rules.getTheme());
+        assertFalse(rules.getExplicitFilter());
+        assertEquals(3, rules.getSongLimitPerGuest());
+        assertFalse(rules.getQueueLocked());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM host_spotify WHERE party_id = ?", Integer.class,
+                r.getParty().getId()));
+        assertFalse(r.getHost().getAnonymous());
+        assertFalse(r.getHost().getBlocked());
+    }
+
+    @Test
+    void rulesAndTheHostSpotifyUserAreStored() {
+        String code = newCode();
+        CreatePartyResponse r = stub.createParty(CreatePartyRequest.newBuilder()
+                .setJoinCode(code).setName("Night out").setHostNickname("Jonas")
+                .setHostSpotifyUserId("spotify-jonas")
+                .setRules(PartyRules.newBuilder().setTheme("Night out").setExplicitFilter(true)
+                        .setSongLimitPerGuest(5).build())
+                .build());
+
+        PartyRules rules = stub.getPartyByJoinCode(GetPartyByJoinCodeRequest.newBuilder().setJoinCode(code).build())
+                .getRules();
+        assertEquals("Night out", rules.getTheme());
+        assertTrue(rules.getExplicitFilter());
+        assertEquals(5, rules.getSongLimitPerGuest());
+        assertEquals("spotify-jonas", jdbc.queryForObject(
+                "SELECT spotify_user_id FROM host_spotify WHERE party_id = ?", String.class, r.getParty().getId()));
+    }
+
+    @Test
+    void aSongLimitOutsideOneToTenIsInvalidArgument() {
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> stub.createParty(
+                CreatePartyRequest.newBuilder().setJoinCode(newCode()).setName("Too many").setHostNickname("Lars")
+                        .setRules(PartyRules.newBuilder().setSongLimitPerGuest(11).build()).build()));
+        assertEquals(Status.Code.INVALID_ARGUMENT, e.getStatus().getCode());
+    }
+
+    @Test
     void duplicateJoinCodeIsAlreadyExists() {
         String code = newCode();
         createParty(code);

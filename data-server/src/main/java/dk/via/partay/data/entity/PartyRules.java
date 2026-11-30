@@ -3,38 +3,43 @@ package dk.via.partay.data.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 
-import java.util.Arrays;
-import java.util.List;
-
+/**
+ * The rules of a party, as in the domain model: an optional theme label, the explicit filter, the most songs
+ * one guest has in the queue at a time (3 by default) and whether the queue is locked.
+ */
 @Embeddable
 public class PartyRules {
 
-    private static final String SEPARATOR = ",";
+    public static final int DEFAULT_SONG_LIMIT = 3;
 
-    @Column(name = "rule_theme", nullable = false, length = 500)
+    @Column(name = "theme", length = 50)
     private String theme;
 
-    @Column(name = "rule_explicit_filter", nullable = false)
+    @Column(name = "explicit_filter", nullable = false)
     private boolean explicitFilter;
 
-    @Column(name = "rule_song_limit", nullable = false)
+    @Column(name = "song_limit_per_guest", nullable = false)
     private int songLimitPerGuest;
 
-    @Column(name = "rule_is_private", nullable = false)
-    private boolean isPrivate;
+    @Column(name = "queue_locked", nullable = false)
+    private boolean queueLocked;
 
     protected PartyRules() {
     }
 
-    public PartyRules(List<String> theme, boolean explicitFilter, int songLimitPerGuest, boolean isPrivate) {
-        this.theme = String.join(SEPARATOR, theme);
+    public PartyRules(String theme, boolean explicitFilter, int songLimitPerGuest, boolean queueLocked) {
+        this.theme = theme == null || theme.isBlank() ? null : theme;
         this.explicitFilter = explicitFilter;
         this.songLimitPerGuest = songLimitPerGuest;
-        this.isPrivate = isPrivate;
+        this.queueLocked = queueLocked;
     }
 
-    public List<String> getTheme() { return theme.isEmpty() ? List.of() : Arrays.asList(theme.split(SEPARATOR)); }
+    public static PartyRules defaults() {
+        return new PartyRules(null, false, DEFAULT_SONG_LIMIT, false);
+    }
+
+    public String getTheme() { return theme; }
     public boolean isExplicitFilter() { return explicitFilter; }
     public int getSongLimitPerGuest() { return songLimitPerGuest; }
-    public boolean isPrivate() { return isPrivate; }
+    public boolean isQueueLocked() { return queueLocked; }
 }
