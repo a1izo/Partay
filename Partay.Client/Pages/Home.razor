@@ -1,0 +1,25 @@
+﻿@page "/"
+@inject Partay.Client.Services.PartayApiClient Api
+
+<h2>Welcome to Partay</h2>
+<p style="color: var(--text-muted); font-size: 0.9rem;">
+    Create or join a party to start queuing songs.
+</p>
+
+<div style="padding: 12px; border-radius: 8px; background: var(--bg-surface); border: 1px solid var(--border-color); margin-top: 16px;">
+    <strong>App Server Status</strong>
+    <p style="margin: 6px 0 0; font-size: 0.85rem; color: @StatusColor;">
+        @statusMessage
+    </p>
+</div>
+
+@code {
+    private bool isHealthy;
+    private string statusMessage = "Checking connection...";
+    private string StatusColor => isHealthy ? "var(--accent)" : "#ef4444";
+
+    protected override async Task OnInitializedAsync()
+    {
+        (isHealthy, statusMessage) = await Api.CheckHealthAsync();
+    }
+}
