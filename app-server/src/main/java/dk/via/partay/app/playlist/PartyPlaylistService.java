@@ -29,9 +29,14 @@ public class PartyPlaylistService {
         this.tokens = tokens;
     }
 
-    /** @throws dk.via.partay.app.error.UnauthorizedException when the host session is unknown or expired for good */
-    public void requireHost(String hostSessionId) {
+    /**
+     * Checks that the host session is valid and returns the host's Spotify user id.
+     *
+     * @throws dk.via.partay.app.error.UnauthorizedException when the host session is unknown or expired for good
+     */
+    public String requireHost(String hostSessionId) {
         tokens.accessToken(hostSessionId);
+        return tokens.spotifyUserId(hostSessionId);
     }
 
     /** Creates the private playlist on the host's account and remembers it for the party. */

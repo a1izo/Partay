@@ -5,6 +5,7 @@ import dk.via.partay.app.error.UnauthorizedException;
 import dk.via.partay.app.error.UpstreamException;
 import dk.via.partay.app.grpc.DataClient;
 import dk.via.partay.app.model.GuestView;
+import dk.via.partay.app.model.PartyRules;
 import dk.via.partay.app.model.PartyView;
 import dk.via.partay.app.playlist.PartyPlaylist;
 import dk.via.partay.app.playlist.PartyPlaylistService;
@@ -20,7 +21,10 @@ import java.time.Instant;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -45,7 +49,8 @@ class PartyControllerTest {
         parties = mock(PartyService.class);
         playlists = mock(PartyPlaylistService.class);
         controller = new PartyController(parties, playlists);
-        when(parties.createParty("Friday at Sam's", "Alex")).thenReturn(new DataClient.CreatedParty(PARTY, HOST));
+        when(parties.createParty(eq("Friday at Sam's"), eq("Alex"), any(PartyRules.class), any()))
+                .thenReturn(new DataClient.CreatedParty(PARTY, HOST));
     }
 
     @Test
@@ -77,7 +82,7 @@ class PartyControllerTest {
 
         assertThrows(UnauthorizedException.class, () -> controller.create(REQUEST, "nope"));
 
-        verify(parties, never()).createParty(anyString(), anyString());
+        verify(parties, never()).createParty(anyString(), anyString(), any(), any());
     }
 
     @Test
@@ -89,6 +94,25 @@ class PartyControllerTest {
 
         assertEquals("K7QX2M", r.joinCode());
         assertNull(r.playlistId());
+    }
+
+    @Test
+    void withoutTheHeaderNoSpotifyUserIsStoredAndTheDefaultRulesApply() {
+        controller.create(REQUEST, null);
+
+        verify(parties).createParty(eq("Friday at Sam's"), eq("Alex"),
+                eq(new PartyRules(null, false, PartyRules.DEFAULT_SONG_LIMIT, false)), isNull());
+    }
+
+    @Test
+    void theHostSpotifyUserComesFromTheSessionAndTheRulesFromTheBody() {
+        when(playlists.requireHost(SESSION)).thenReturn("spotify-alex");
+        CreatePartyRequest request = new CreatePartyRequest("Friday at Sam's", "Alex", "Night out", true, 5);
+
+        controller.create(request, SESSION);
+
+        verify(parties).createParty(eq("Friday at Sam's"), eq("Alex"),
+                eq(new PartyRules("Night out", true, 5, false)), eq("spotify-alex"));
     }
 
     @Test

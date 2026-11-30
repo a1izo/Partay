@@ -16,5 +16,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+  redis:
+    image: redis:7-alpine
+    container_name: partay-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
 volumes:
   partay-mysql-data:

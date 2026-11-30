@@ -21,17 +21,22 @@ public class PartyEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Embedded
+    private PartyRules rules;
+
     protected PartyEntity() {
     }
 
-    public PartyEntity(String joinCode, String name, Instant createdAt) {
+    public PartyEntity(String joinCode, String name, Instant createdAt, PartyRules rules) {
         this.joinCode = joinCode;
         this.name = name;
         this.createdAt = createdAt;
+        this.rules = rules;
     }
 
     public Long getId() { return id; }
     public String getJoinCode() { return joinCode; }
     public String getName() { return name; }
     public Instant getCreatedAt() { return createdAt; }
+    public PartyRules getRules() { return rules; }
 }
