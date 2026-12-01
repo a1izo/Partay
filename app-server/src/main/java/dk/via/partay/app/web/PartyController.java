@@ -107,6 +107,26 @@ public class PartyController {
         return new PlaylistResponse(playlist.playlistId(), playlist.playlistUrl());
     }
 
+    @PostMapping("/{joinCode}/playlist")
+    @Operation(summary = "Try the Spotify playlist again (host only)",
+            description = "For a party whose playlist failed when it was created (UC1 6a). Answers the existing "
+                    + "playlist when there already is one. Send the hostSessionId of the host who created the party.")
+    @ApiResponse(responseCode = "401", description = "Missing or unknown host session")
+    @ApiResponse(responseCode = "403", description = "The session did not create this party")
+    @ApiResponse(responseCode = "502", description = "Spotify failed again")
+    public PlaylistResponse retryPlaylist(
+            @PathVariable String joinCode,
+            @Parameter(description = "hostSessionId from the Spotify login")
+            @RequestHeader(value = "X-Host-Session", required = false) String hostSessionId) {
+        if (hostSessionId == null) {
+            throw new UnauthorizedException("Header X-Host-Session is required");
+        }
+        playlists.requireHost(hostSessionId);
+        PartyView p = parties.getParty(joinCode);
+        PartyPlaylist playlist = playlists.retryFor(p.id(), p.name(), p.joinCode(), hostSessionId);
+        return new PlaylistResponse(playlist.playlistId(), playlist.playlistUrl());
+    }
+
     @PostMapping("/{joinCode}/guests")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Join a party with a nickname", description = "Returns the guestId to send as X-Guest-Id.")

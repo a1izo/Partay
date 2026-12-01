@@ -1,0 +1,27 @@
+.home {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+}
+
+.hero {
+    margin-top: auto;
+    padding-top: 120px;
+}
+
+.headline {
+    font-family: var(--serif);
+    font-weight: 400;
+    font-size: 30px;
+    line-height: 1.1;
+    margin: 18px 0 10px;
+}
+
+.headline em {
+    font-style: italic;
+}
+
+.center {
+    text-align: center;
+    margin: 4px 0 0;
+}

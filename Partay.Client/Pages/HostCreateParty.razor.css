@@ -1,0 +1,119 @@
+.vibes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.vibe-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 14px 0 6px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--glass-border);
+    background: var(--glass);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.vibe-chip.selected {
+    border-color: var(--butter);
+    background: rgba(246, 217, 112, 0.12);
+}
+
+.swatch {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+}
+
+.rules {
+    padding: 18px 16px;
+}
+
+.rule {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+}
+
+.rule-title {
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+
+.divider {
+    height: 1px;
+    background: var(--glass-border);
+    margin: 16px 0;
+}
+
+.stepper {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--glass-border);
+    background: var(--glass);
+    flex-shrink: 0;
+}
+
+.stepper span {
+    min-width: 16px;
+    text-align: center;
+    color: var(--butter);
+    font-weight: 600;
+}
+
+.stepper button {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: none;
+    background: var(--glass-strong);
+    color: var(--ink);
+    font-size: 16px;
+    cursor: pointer;
+}
+
+.stepper button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.toggle {
+    width: 52px;
+    height: 30px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--glass-border);
+    background: var(--glass-strong);
+    position: relative;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.2s ease;
+}
+
+.toggle .knob {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--ink);
+    transition: left 0.2s ease, background 0.2s ease;
+}
+
+.toggle.on {
+    background: var(--butter);
+}
+
+.toggle.on .knob {
+    left: 25px;
+    background: var(--on-butter);
+}
