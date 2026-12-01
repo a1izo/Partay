@@ -20,7 +20,7 @@ class QueueRankerTest {
 
     private static QueueItemView item(long id, int secondsAfterStart) {
         return new QueueItemView(id, 1, "track" + id, "Title " + id, "Artist", "Album", 200000,
-                SOFIA, "Sofia", T0.plusSeconds(secondsAfterStart));
+                SOFIA, "Sofia", T0.plusSeconds(secondsAfterStart), "QUEUED");
     }
 
     private static VoteView vote(long itemId, String guestId, int value) {

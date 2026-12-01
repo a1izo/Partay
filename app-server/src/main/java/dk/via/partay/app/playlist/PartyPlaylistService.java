@@ -98,4 +98,32 @@ public class PartyPlaylistService {
         }
         return store.find(partyId).orElseGet(() -> createFor(partyId, partyName, joinCode, hostSessionId));
     }
+
+    /** Does nothing when the party has no playlist, like {@link #addTrack}. */
+    public void removeTrack(long partyId, String trackId) {
+        PartyPlaylist playlist = store.find(partyId).orElse(null);
+        if (playlist == null) {
+            return;
+        }
+        String accessToken = tokens.accessToken(playlist.hostSessionId());
+        spotify.removeTracks(accessToken, playlist.playlistId(), List.of(trackId));
+    }
+
+    /**
+     * Checks that the session is the host of the party: the session that created its playlist. A party
+     * without a recorded host (mock mode, or created without a host login) has no host here.
+     *
+     * @throws dk.via.partay.app.error.UnauthorizedException host session unknown
+     * @throws ForbiddenException                             the session is not the host of this party
+     */
+    public void requireHostOfParty(long partyId, String hostSessionId) {
+        requireHost(hostSessionId);
+        String owner = hosts.get(partyId);
+        if (owner == null) {
+            owner = store.find(partyId).map(PartyPlaylist::hostSessionId).orElse(null);
+        }
+        if (owner == null || !owner.equals(hostSessionId.trim())) {
+            throw new ForbiddenException("Only the host of this party can do this");
+        }
+    }
 }

@@ -100,6 +100,7 @@ Guests identify themselves with the `X-Guest-Id` header (the `guestId` from crea
 | POST | `/api/parties/{joinCode}/queue` | `X-Guest-Id`, `{spotifyTrackId}`. T2 fetches title/artist/duration. 409 for a duplicate |
 | GET | `/api/parties/{joinCode}/queue` | Ranked by score, then time added. Optional `X-Guest-Id` fills `myVote` |
 | PUT | `/api/parties/{joinCode}/queue/{itemId}/vote` | `X-Guest-Id`, `{value: 1, -1 or 0}`. Replaces the earlier vote; 0 clears. Returns the queue |
+| DELETE | `/api/parties/{joinCode}/queue/{itemId}` | `X-Host-Session` of the host who created the party. Sets the song to REMOVED, removes it from the Spotify playlist and returns the queue. 401 no or unknown session, 403 not the host, 404 unknown or already removed song, 409 the song plays now. A removed song can be added again |
 | GET | `/api/debug/traces?after=` | Hops of recent requests (read by the demo page) |
 | DELETE | `/api/debug/traces` | Clears the trace buffer |
 

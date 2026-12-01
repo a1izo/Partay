@@ -9,6 +9,7 @@ import dk.via.partay.app.trace.TraceRecorder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -22,7 +23,7 @@ import java.util.regex.Pattern;
 
 /**
  * Spotify calls made on behalf of a logged-in host (Authorization Code with PKCE): the code exchange,
- * the token refresh, GET /me and the party playlist (create it, add tracks). No client secret is sent.
+ * the token refresh, GET /me and the party playlist (create it, add and remove tracks). No client secret is sent.
  * Tokens are never logged.
  */
 public class SpotifyUserClient {
@@ -212,6 +213,46 @@ public class SpotifyUserClient {
                     .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                     .body(form)
                     .exchange((req, res) -> new Response(res.getStatusCode().value(), null, LiveSpotifyClient.readJson(res)));
+        } catch (ResourceAccessException e) {
+            traces.hop("SPOTIFY", hop, "ERROR", (System.nanoTime() - start) / 1_000_000);
+            throw new UpstreamException(503, "Spotify unreachable: " + e.getMessage());
+        }
+        long ms = (System.nanoTime() - start) / 1_000_000;
+        log.info("[T2] HTTP -> Spotify {} {} ({} ms)", hop, r.status(), ms);
+        traces.hop("SPOTIFY", hop, String.valueOf(r.status()), ms);
+        return r;
+    }
+
+    /**
+     * Removes tracks from a playlist, at most 100 per request. Spotify removes every occurrence of a URI.
+     * Reference: https://developer.spotify.com/documentation/web-api/reference/remove-items-playlist
+     * (DELETE /playlists/{playlist_id}/items, body {"items":[{"uri":"spotify:track:..."}]}, needs the
+     * playlist-modify-private scope).
+     */
+    public void removeTracks(String accessToken, String playlistId, List<String> trackIds) {
+        if (playlistId == null || !SPOTIFY_ID.matcher(playlistId).matches()) {
+            throw new IllegalArgumentException("Invalid playlist id");
+        }
+        for (int from = 0; from < trackIds.size(); from += MAX_URIS_PER_REQUEST) {
+            List<Map<String, String>> items = trackIds.subList(from, Math.min(from + MAX_URIS_PER_REQUEST, trackIds.size()))
+                    .stream().map(id -> Map.of("uri", "spotify:track:" + id)).toList();
+            String path = "/playlists/" + playlistId + "/items";
+            Response r = deleteJson(accessToken, "DELETE " + path, props.apiUrl() + path, Map.of("items", items));
+            requireSuccess(r, "remove tracks from the playlist");
+        }
+    }
+
+    private Response deleteJson(String accessToken, String hop, String url, Object body) {
+        long start = System.nanoTime();
+        Response r;
+        try {
+            r = restClient.method(HttpMethod.DELETE)
+                    .uri(url)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .exchange((req, res) -> new Response(res.getStatusCode().value(),
+                            res.getHeaders().getFirst(HttpHeaders.RETRY_AFTER), LiveSpotifyClient.readJson(res)));
         } catch (ResourceAccessException e) {
             traces.hop("SPOTIFY", hop, "ERROR", (System.nanoTime() - start) / 1_000_000);
             throw new UpstreamException(503, "Spotify unreachable: " + e.getMessage());

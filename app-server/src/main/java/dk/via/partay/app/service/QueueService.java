@@ -68,7 +68,7 @@ public class QueueService {
             item = data.addQueueItem(member.party().id(), track.spotifyTrackId(), track.title(), track.artist(),
                     track.album(), track.durationMs(), member.guest().id());
         } catch (ConflictException e) {
-            throw new ConflictException("This song is already in the queue");
+            item = requeueRemoved(member.party().id(), trackId);
         }
         addToPlaylist(member.party().id(), trackId);
         return item;
@@ -92,7 +92,7 @@ public class QueueService {
             throw new BadRequestException("Vote value must be -1, 0 or 1");
         }
         PartyService.Member member = parties.requireMember(joinCode, guestId);
-        List<QueueItemView> items = data.listQueueItems(member.party().id());
+        List<QueueItemView> items = visible(data.listQueueItems(member.party().id()));
         if (items.stream().noneMatch(i -> i.id() == itemId)) {
             throw new NotFoundException("Queue item " + itemId + " not found in party " + member.party().joinCode());
         }
@@ -109,6 +109,60 @@ public class QueueService {
     public Queue getQueue(String joinCode, String guestId) {
         PartyView party = parties.getParty(joinCode);
         String me = guestId == null || guestId.isBlank() ? null : guestId.trim();
-        return new Queue(party, QueueRanker.rank(data.listQueueItems(party.id()), data.listVotes(party.id()), me));
+        return new Queue(party,
+                QueueRanker.rank(visible(data.listQueueItems(party.id())), data.listVotes(party.id()), me));
+    }
+
+    /**
+     * The host removes a song: it gets status REMOVED and leaves the Spotify playlist. A Spotify failure is
+     * logged and the removal in Partay stays. Returns the new ranked queue.
+     *
+     * @throws dk.via.partay.app.error.UnauthorizedException host session unknown
+     * @throws dk.via.partay.app.error.ForbiddenException    the session is not the host of this party
+     * @throws NotFoundException                              the item is not in this party, or is already removed or played
+     * @throws ConflictException                              the song plays now
+     */
+    public Queue removeSong(String joinCode, String hostSessionId, long itemId) {
+        PartyView party = parties.getParty(joinCode);
+        playlists.requireHostOfParty(party.id(), hostSessionId);
+        QueueItemView item = visible(data.listQueueItems(party.id())).stream()
+                .filter(i -> i.id() == itemId)
+                .findFirst()
+                .orElseThrow(() -> new NotFoundException("Queue item " + itemId + " not found in party " + party.joinCode()));
+        if (QueueItemView.PLAYING.equals(item.status())) {
+            throw new ConflictException("This song is playing now. Skip it in the Spotify app.");
+        }
+        data.updateQueueItemStatus(party.id(), itemId, QueueItemView.REMOVED);
+        removeFromPlaylist(party.id(), item.spotifyTrackId());
+        return new Queue(party,
+                QueueRanker.rank(visible(data.listQueueItems(party.id())), data.listVotes(party.id()), null));
+    }
+
+    /** The queue in Partay is the source of truth: a Spotify failure is logged and the removal stays. */
+    private void removeFromPlaylist(long partyId, String trackId) {
+        long start = System.nanoTime();
+        try {
+            playlists.removeTrack(partyId, trackId);
+        } catch (RuntimeException e) {
+            log.warn("[T2] could not remove track {} from the Spotify playlist of party {}: {}", trackId, partyId,
+                    e.getMessage());
+            traces.hop("SPOTIFY", "playlist remove " + trackId, "FAILED", (System.nanoTime() - start) / 1_000_000);
+        }
+    }
+
+    /** A song that was removed can be added again: it goes back to QUEUED. Any other duplicate stays a conflict. */
+    private QueueItemView requeueRemoved(long partyId, String trackId) {
+        QueueItemView removed = data.listQueueItems(partyId).stream()
+                .filter(i -> i.spotifyTrackId().equalsIgnoreCase(trackId) && QueueItemView.REMOVED.equals(i.status()))
+                .findFirst()
+                .orElseThrow(() -> new ConflictException("This song is already in the queue"));
+        return data.updateQueueItemStatus(partyId, removed.id(), QueueItemView.QUEUED);
+    }
+
+    /** Songs that were removed or already played are not in the ranked queue. */
+    private static List<QueueItemView> visible(List<QueueItemView> items) {
+        return items.stream()
+                .filter(i -> !QueueItemView.REMOVED.equals(i.status()) && !QueueItemView.PLAYED.equals(i.status()))
+                .toList();
     }
 }
