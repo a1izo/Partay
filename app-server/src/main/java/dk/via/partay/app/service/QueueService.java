@@ -9,6 +9,7 @@ import dk.via.partay.app.model.PartyView;
 import dk.via.partay.app.model.QueueItemView;
 import dk.via.partay.app.model.RankedItem;
 import dk.via.partay.app.playlist.PartyPlaylistService;
+import dk.via.partay.app.playlist.PlaylistSyncService;
 import dk.via.partay.app.spotify.SpotifyClient;
 import dk.via.partay.app.spotify.TrackInfo;
 import dk.via.partay.app.trace.TraceRecorder;
@@ -32,15 +33,18 @@ public class QueueService {
     private final Cache<String, TrackInfo> trackCache;
     private final TraceRecorder traces;
     private final PartyPlaylistService playlists;
+    private final PlaylistSyncService playlistSync;
 
     public QueueService(DataClient data, SpotifyClient spotify, PartyService parties,
-                        Cache<String, TrackInfo> trackCache, TraceRecorder traces, PartyPlaylistService playlists) {
+                        Cache<String, TrackInfo> trackCache, TraceRecorder traces, PartyPlaylistService playlists,
+                        PlaylistSyncService playlistSync) {
         this.data = data;
         this.spotify = spotify;
         this.parties = parties;
         this.trackCache = trackCache;
         this.traces = traces;
         this.playlists = playlists;
+        this.playlistSync = playlistSync;
     }
 
     public record Queue(PartyView party, List<RankedItem> items) {
@@ -71,6 +75,7 @@ public class QueueService {
             item = requeueRemoved(member.party().id(), trackId);
         }
         addToPlaylist(member.party().id(), trackId);
+        requestPlaylistSync(member.party().id());
         return item;
     }
 
@@ -101,6 +106,7 @@ public class QueueService {
         } else {
             data.upsertVote(itemId, member.guest().id(), value);
         }
+        requestPlaylistSync(member.party().id());
         return new Queue(member.party(),
                 QueueRanker.rank(items, data.listVotes(member.party().id()), member.guest().id()));
     }
@@ -164,5 +170,14 @@ public class QueueService {
         return items.stream()
                 .filter(i -> !QueueItemView.REMOVED.equals(i.status()) && !QueueItemView.PLAYED.equals(i.status()))
                 .toList();
+    }
+
+    /** Plans the reorder of the Spotify playlist. It must never break the queue operation. */
+    private void requestPlaylistSync(long partyId) {
+        try {
+            playlistSync.requestSync(partyId);
+        } catch (RuntimeException e) {
+            log.warn("[T2] could not plan the playlist sync of party {}: {}", partyId, e.getMessage());
+        }
     }
 }
