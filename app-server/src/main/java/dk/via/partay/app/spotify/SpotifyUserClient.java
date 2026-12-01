@@ -16,6 +16,8 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
+import java.net.URI;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +49,10 @@ public class SpotifyUserClient {
 
     static final int MAX_URIS_PER_REQUEST = 100;
     private static final Pattern SPOTIFY_ID = Pattern.compile("^[0-9A-Za-z]+$");
+    /** Playlist positions that hold no track (local file, episode, unavailable item) read as this prefix plus the position. */
+    public static final String NON_TRACK_PREFIX = "non-track:";
+    static final int ITEMS_PAGE_SIZE = 50; // the maximum of Get Playlist Items
+    private static final String ITEMS_FIELDS = "next,items(is_local,item(id,type),track(id,type))";
 
     private final RestClient restClient;
     private final SpotifyProperties props;
@@ -247,6 +253,114 @@ public class SpotifyUserClient {
         Response r;
         try {
             r = restClient.method(HttpMethod.DELETE)
+                    .uri(url)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .exchange((req, res) -> new Response(res.getStatusCode().value(),
+                            res.getHeaders().getFirst(HttpHeaders.RETRY_AFTER), LiveSpotifyClient.readJson(res)));
+        } catch (ResourceAccessException e) {
+            traces.hop("SPOTIFY", hop, "ERROR", (System.nanoTime() - start) / 1_000_000);
+            throw new UpstreamException(503, "Spotify unreachable: " + e.getMessage());
+        }
+        long ms = (System.nanoTime() - start) / 1_000_000;
+        log.info("[T2] HTTP -> Spotify {} {} ({} ms)", hop, r.status(), ms);
+        traces.hop("SPOTIFY", hop, String.valueOf(r.status()), ms);
+        return r;
+    }
+
+    /** True for a placeholder that {@link #playlistTrackIds} returns for a position that holds no track. */
+    public static boolean isNonTrack(String entry) {
+        return entry.startsWith(NON_TRACK_PREFIX);
+    }
+
+    /**
+     * Reads the order of a playlist, 50 items per request, following {@code next}. A position that holds no
+     * track (local file, episode, unavailable item) gets the placeholder {@code non-track:<position>}, so
+     * every index stays the real playlist position. Needs the playlist-read-private scope.
+     */
+    // Spotify docs (checked 2026-12-01): https://developer.spotify.com/documentation/web-api/reference/get-playlists-items
+    // GET /playlists/{id}/items, limit max 50, item replaces the deprecated track field, next is a full URL.
+    public List<String> playlistTrackIds(String accessToken, String playlistId) {
+        requirePlaylistId(playlistId);
+        String apiRoot = props.apiUrl();
+        String hop = "GET /playlists/" + playlistId + "/items";
+        List<String> entries = new ArrayList<>();
+        URI page = URI.create(apiRoot + "/playlists/" + playlistId + "/items?limit=" + ITEMS_PAGE_SIZE
+                + "&fields=" + ITEMS_FIELDS);
+        while (page != null) {
+            Response r = getJson(accessToken, hop, page);
+            requireSuccess(r, "read the playlist");
+            JsonNode items = r.body().path("items");
+            for (JsonNode entry : items) {
+                entries.add(entryToTrackId(entry, entries.size()));
+            }
+            // Only follow a next link that stays on the Spotify API: the token goes with it.
+            String next = r.body().hasNonNull("next") ? r.body().get("next").asText() : "";
+            page = items.isEmpty() || !next.startsWith(apiRoot) ? null : URI.create(next);
+        }
+        return entries;
+    }
+
+    /**
+     * Moves one item inside a playlist: the item at {@code rangeStart} goes before the item that sits at
+     * {@code insertBefore} now ({@code insertBefore == size} moves it to the end). Returns the new snapshot
+     * id, or null when Spotify sends none. Pass the snapshot id of the previous call, or null.
+     */
+    // Spotify docs (checked 2026-12-01): https://developer.spotify.com/documentation/web-api/reference/reorder-or-replace-playlists-items
+    // PUT /playlists/{id}/items with range_start, insert_before, range_length (default 1) and snapshot_id.
+    public String moveItems(String accessToken, String playlistId, int rangeStart, int insertBefore, String snapshotId) {
+        requirePlaylistId(playlistId);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("range_start", rangeStart);
+        body.put("insert_before", insertBefore);
+        if (snapshotId != null && !snapshotId.isBlank()) {
+            body.put("snapshot_id", snapshotId);
+        }
+        String path = "/playlists/" + playlistId + "/items";
+        Response r = putJson(accessToken, "PUT " + path, props.apiUrl() + path, body);
+        requireSuccess(r, "reorder the playlist");
+        return r.body().hasNonNull("snapshot_id") ? r.body().get("snapshot_id").asText() : null;
+    }
+
+    private static void requirePlaylistId(String playlistId) {
+        if (playlistId == null || !SPOTIFY_ID.matcher(playlistId).matches()) {
+            throw new IllegalArgumentException("Invalid playlist id");
+        }
+    }
+
+    private static String entryToTrackId(JsonNode entry, int position) {
+        JsonNode item = entry.hasNonNull("item") ? entry.get("item") : entry.path("track");
+        boolean isTrack = !entry.path("is_local").asBoolean(false)
+                && "track".equals(item.path("type").asText(""))
+                && item.hasNonNull("id");
+        return isTrack ? item.get("id").asText() : NON_TRACK_PREFIX + position;
+    }
+
+    private Response getJson(String accessToken, String hop, URI url) {
+        long start = System.nanoTime();
+        Response r;
+        try {
+            r = restClient.get()
+                    .uri(url)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                    .exchange((req, res) -> new Response(res.getStatusCode().value(),
+                            res.getHeaders().getFirst(HttpHeaders.RETRY_AFTER), LiveSpotifyClient.readJson(res)));
+        } catch (ResourceAccessException e) {
+            traces.hop("SPOTIFY", hop, "ERROR", (System.nanoTime() - start) / 1_000_000);
+            throw new UpstreamException(503, "Spotify unreachable: " + e.getMessage());
+        }
+        long ms = (System.nanoTime() - start) / 1_000_000;
+        log.info("[T2] HTTP -> Spotify {} {} ({} ms)", hop, r.status(), ms);
+        traces.hop("SPOTIFY", hop, String.valueOf(r.status()), ms);
+        return r;
+    }
+
+    private Response putJson(String accessToken, String hop, String url, Object body) {
+        long start = System.nanoTime();
+        Response r;
+        try {
+            r = restClient.put()
                     .uri(url)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
                     .contentType(MediaType.APPLICATION_JSON)

@@ -13,6 +13,7 @@ import dk.via.partay.app.model.PartyView;
 import dk.via.partay.app.model.QueueItemView;
 import dk.via.partay.app.model.VoteView;
 import dk.via.partay.app.playlist.PartyPlaylistService;
+import dk.via.partay.app.playlist.PlaylistSyncService;
 import dk.via.partay.app.spotify.SpotifyClient;
 import dk.via.partay.app.spotify.TrackInfo;
 import dk.via.partay.app.trace.TraceRecorder;
@@ -46,6 +47,7 @@ class QueueServiceTest {
     private SpotifyClient spotify;
     private Cache<String, TrackInfo> trackCache;
     private PartyPlaylistService playlists;
+    private PlaylistSyncService playlistSync;
     private QueueService service;
 
     @BeforeEach
@@ -55,7 +57,8 @@ class QueueServiceTest {
         trackCache = Caffeine.newBuilder().build();
         PartyService parties = new PartyService(data, new JoinCodeGenerator());
         playlists = mock(PartyPlaylistService.class);
-        service = new QueueService(data, spotify, parties, trackCache, new TraceRecorder(), playlists);
+        playlistSync = mock(PlaylistSyncService.class);
+        service = new QueueService(data, spotify, parties, trackCache, new TraceRecorder(), playlists, playlistSync);
 
         when(data.getPartyByJoinCode(CODE)).thenReturn(PARTY);
         when(data.getGuest(SOFIA_ID)).thenReturn(SOFIA);
@@ -293,5 +296,59 @@ class QueueServiceTest {
 
         verify(data, never()).updateQueueItemStatus(anyLong(), anyLong(), anyString());
         verifyNoInteractions(playlists);
+    }
+
+    @Test
+    void addSongPlansAPlaylistSync() {
+        trackCache.put(TRACK_ID, BLINDING);
+        when(data.addQueueItem(anyLong(), anyString(), anyString(), anyString(), anyString(), anyInt(), anyString()))
+                .thenReturn(ITEM);
+
+        service.addSong(CODE, SOFIA_ID, TRACK_ID);
+
+        verify(playlistSync).requestSync(1);
+    }
+
+    @Test
+    void aDuplicateSongPlansNoPlaylistSync() {
+        trackCache.put(TRACK_ID, BLINDING);
+        when(data.addQueueItem(anyLong(), anyString(), anyString(), anyString(), anyString(), anyInt(), anyString()))
+                .thenThrow(new ConflictException("Duplicate entry"));
+        assertThrows(ConflictException.class, () -> service.addSong(CODE, SOFIA_ID, TRACK_ID));
+        verifyNoInteractions(playlistSync);
+    }
+
+    @Test
+    void aVotePlansAPlaylistSync() {
+        service.vote(CODE, SOFIA_ID, 3, 1);
+        verify(playlistSync).requestSync(1);
+    }
+
+    @Test
+    void clearingAVotePlansAPlaylistSync() {
+        service.vote(CODE, SOFIA_ID, 3, 0);
+        verify(playlistSync).requestSync(1);
+    }
+
+    @Test
+    void aRejectedVotePlansNoPlaylistSync() {
+        assertThrows(NotFoundException.class, () -> service.vote(CODE, SOFIA_ID, 99, 1));
+        verifyNoInteractions(playlistSync);
+    }
+
+    @Test
+    void aFailingPlaylistSyncDoesNotBreakTheVote() {
+        doThrow(new IllegalStateException("executor stopped")).when(playlistSync).requestSync(1);
+        QueueService.Queue queue = assertDoesNotThrow(() -> service.vote(CODE, SOFIA_ID, 3, 1));
+        assertEquals(1, queue.items().size());
+    }
+
+    @Test
+    void aFailingPlaylistSyncDoesNotBreakAddSong() {
+        trackCache.put(TRACK_ID, BLINDING);
+        when(data.addQueueItem(anyLong(), anyString(), anyString(), anyString(), anyString(), anyInt(), anyString()))
+                .thenReturn(ITEM);
+        doThrow(new IllegalStateException("executor stopped")).when(playlistSync).requestSync(1);
+        assertEquals(ITEM, assertDoesNotThrow(() -> service.addSong(CODE, SOFIA_ID, TRACK_ID)));
     }
 }
