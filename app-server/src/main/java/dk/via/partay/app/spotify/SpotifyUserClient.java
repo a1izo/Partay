@@ -3,6 +3,7 @@ package dk.via.partay.app.spotify;
 import com.fasterxml.jackson.databind.JsonNode;
 import dk.via.partay.app.error.BadRequestException;
 import dk.via.partay.app.error.ForbiddenException;
+import dk.via.partay.app.error.RateLimitedException;
 import dk.via.partay.app.error.UnauthorizedException;
 import dk.via.partay.app.error.UpstreamException;
 import dk.via.partay.app.trace.TraceRecorder;
@@ -21,6 +22,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -42,6 +44,15 @@ public class SpotifyUserClient {
 
     /** @param url the open.spotify.com link of the playlist */
     public record Playlist(String id, String url) {
+    }
+
+    /**
+     * What plays on the host's account right now.
+     *
+     * @param spotifyTrackId null for an episode, an ad or a local file
+     * @param contextUri     where it plays from, for example {@code spotify:playlist:<id>}. Null without a context.
+     */
+    public record CurrentlyPlaying(String spotifyTrackId, long progressMs, boolean isPlaying, String contextUri) {
     }
 
     private record Response(int status, String retryAfter, JsonNode body) {
@@ -204,7 +215,7 @@ public class SpotifyUserClient {
         }
         if (r.status() == 429) {
             String wait = r.retryAfter() == null ? "?" : r.retryAfter();
-            throw new UpstreamException(503, "Spotify rate limit, retry in " + wait + " s");
+            throw new RateLimitedException(parseSeconds(r.retryAfter()), "Spotify rate limit, retry in " + wait + " s");
         }
         throw new UpstreamException(502, "Spotify returned " + r.status() + " when trying to " + action + suffix);
     }
@@ -338,6 +349,11 @@ public class SpotifyUserClient {
     }
 
     private Response getJson(String accessToken, String hop, URI url) {
+        return getJson(accessToken, hop, url, false);
+    }
+
+    /** @param quiet log the call at DEBUG, for calls that repeat every few seconds */
+    private Response getJson(String accessToken, String hop, URI url, boolean quiet) {
         long start = System.nanoTime();
         Response r;
         try {
@@ -351,7 +367,11 @@ public class SpotifyUserClient {
             throw new UpstreamException(503, "Spotify unreachable: " + e.getMessage());
         }
         long ms = (System.nanoTime() - start) / 1_000_000;
-        log.info("[T2] HTTP -> Spotify {} {} ({} ms)", hop, r.status(), ms);
+        if (quiet) {
+            log.debug("[T2] HTTP -> Spotify {} {} ({} ms)", hop, r.status(), ms);
+        } else {
+            log.info("[T2] HTTP -> Spotify {} {} ({} ms)", hop, r.status(), ms);
+        }
         traces.hop("SPOTIFY", hop, String.valueOf(r.status()), ms);
         return r;
     }
@@ -375,5 +395,45 @@ public class SpotifyUserClient {
         log.info("[T2] HTTP -> Spotify {} {} ({} ms)", hop, r.status(), ms);
         traces.hop("SPOTIFY", hop, String.valueOf(r.status()), ms);
         return r;
+    }
+
+    /**
+     * Reads what plays on the host's account. Empty when Spotify answers 204 or sends no body (no active
+     * device, nothing playing). The track id is null for an episode, an ad or a local file. Needs the
+     * user-read-currently-playing scope (the docs list only that one for this endpoint).
+     *
+     * @throws RateLimitedException on 429, with the Retry-After seconds
+     */
+    // Spotify docs (checked 2026-12-01): https://developer.spotify.com/documentation/web-api/reference/get-the-users-currently-playing-track
+    // GET /me/player/currently-playing?additional_types=track,episode. 200 with context{uri}, progress_ms,
+    // is_playing, currently_playing_type and item (track or episode, null for an ad). 204 is not on the page.
+    public Optional<CurrentlyPlaying> currentlyPlaying(String accessToken) {
+        String path = "/me/player/currently-playing";
+        Response r = getJson(accessToken, "GET " + path,
+                URI.create(props.apiUrl() + path + "?additional_types=track,episode"), true);
+        if (r.status() == 204 || (r.status() == 200 && r.body().isMissingNode())) {
+            return Optional.empty();
+        }
+        requireSuccess(r, "read the playback state");
+        JsonNode body = r.body();
+        JsonNode item = body.path("item");
+        boolean isTrack = "track".equals(item.path("type").asText(""))
+                && !item.path("is_local").asBoolean(false)
+                && item.hasNonNull("id");
+        String contextUri = body.path("context").hasNonNull("uri") ? body.path("context").get("uri").asText() : null;
+        return Optional.of(new CurrentlyPlaying(isTrack ? item.get("id").asText() : null,
+                body.path("progress_ms").asLong(0), body.path("is_playing").asBoolean(false), contextUri));
+    }
+
+    /** Seconds from a Retry-After header, 0 when it is missing or not a number. */
+    private static long parseSeconds(String retryAfter) {
+        if (retryAfter == null) {
+            return 0;
+        }
+        try {
+            return Math.max(0, Long.parseLong(retryAfter.trim()));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 }

@@ -3,6 +3,7 @@ package dk.via.partay.app.playlist;
 import org.springframework.stereotype.Component;
 
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Party playlists in memory. They are lost on restart. */
@@ -19,5 +20,10 @@ public class InMemoryPartyPlaylistStore implements PartyPlaylistStore {
     @Override
     public Optional<PartyPlaylist> find(long partyId) {
         return Optional.ofNullable(playlists.get(partyId));
+    }
+
+    @Override
+    public Set<Long> partyIds() {
+        return Set.copyOf(playlists.keySet());
     }
 }
