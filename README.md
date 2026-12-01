@@ -29,7 +29,7 @@ because the project uses the Maven wrapper.
 
 1. Log in at https://developer.spotify.com/dashboard. The app owner needs **Spotify Premium** (required for
    Development Mode apps since February 2026).
-2. Create an app: name "Partay PoC", redirect URI `http://127.0.0.1:8080/callback` (required by the form, not used),
+2. Create an app: name "Partay PoC", redirect URI `http://127.0.0.1:8080/api/auth/callback` (the host login uses it),
    tick "Web API".
 3. `copy .env.example .env` and paste the Client ID and Client Secret into `.env`. `.env` is git-ignored. Never commit
    or screenshot the secret, and rotate it in the dashboard if it leaks.
@@ -60,6 +60,27 @@ pwsh scripts\search.ps1 -JoinCode K7QX2M -Simple           # prompt-based, for I
 | http://localhost:8080/swagger-ui.html | Swagger UI, every endpoint can be run from it |
 | `localhost:9090` | T3 gRPC with server reflection: Postman (gRPC request) or `grpcurl -plaintext localhost:9090 list` |
 
+### The Blazor Web App (T1)
+
+`Partay.Client` is a Blazor Web App with interactive server rendering (Blazor Server), as in the inception
+document. The pages run on its server, keep a SignalR connection to each phone and call T2 over REST.
+It needs the .NET 10 SDK.
+
+```
+cd Partay.Client
+dotnet run                      # http://localhost:5247
+```
+
+Settings in `Partay.Client/appsettings.json`: `AppServerUrl` (T2 for server-to-server calls),
+`Partay:AppServerPublicUrl` (where the browser starts the Spotify login, keep `127.0.0.1`) and
+`Partay:GuestJoinBaseUrl` (the address in the QR code; set it to your laptop's Wi-Fi address, for example
+`http://192.168.1.20:5247/`, so phones can open it; run with `dotnet run --urls http://0.0.0.0:5247`).
+
+Host login: **Host with Spotify** → T2 `/api/auth/login` → Spotify → T2 `/api/auth/callback` → the client at
+`/host/signed-in?ticket=...`. The ticket works once for 2 minutes; the client server swaps it for the host
+session, so the session id never shows in a URL. T2 finds the client through `PARTAY_CLIENT_URL`
+(default `http://localhost:5247`). Set it to an empty value to get the old JSON answer from `/callback`.
+
 ## Endpoints (T2)
 
 Guests identify themselves with the `X-Guest-Id` header (the `guestId` from create or join). Errors are
@@ -69,6 +90,10 @@ Guests identify themselves with the `X-Guest-Id` header (the `guestId` from crea
 |---|---|---|
 | GET | `/api/health` | T2 → gRPC Ping → T3 → `SELECT 1`. 503 if a tier is down |
 | POST | `/api/parties` | `{name, hostNickname, theme?, explicitFilter?, songLimitPerGuest?}` → 201 with `joinCode`, the host's `guestId` and the rules (songLimitPerGuest 1–10, default 3). Optional header `X-Host-Session`: stores the host's Spotify user and creates the private party playlist |
+| GET | `/api/auth/login` | Starts the host login (open in a browser, on 127.0.0.1) |
+| GET | `/api/auth/callback` | Spotify comes back here. Redirects to the client with `?ticket=` or `?error=denied, expired, not_premium, not_allowed or failed` |
+| POST | `/api/auth/tickets/{ticket}` | Swaps a one-time login ticket for the host profile and `hostSessionId` (send it as `X-Host-Session`) |
+| POST | `/api/parties/{joinCode}/playlist` | `X-Host-Session` of the host who created the party. Tries the Spotify playlist again (UC1 6a) |
 | GET | `/api/parties/{joinCode}` | 404 for an unknown code. Codes are case-insensitive |
 | POST | `/api/parties/{joinCode}/guests` | `{nickname}` → 201 with `guestId`. 409 if the nickname is taken (case-insensitive) |
 | GET | `/api/search?q=&limit=` | q 2–100 chars, limit 1–10 (default 5). Cached 60 s, response says `cached` and `tookMs` |
