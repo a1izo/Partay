@@ -8,6 +8,8 @@ import dk.via.partay.app.grpc.DataClient;
 import dk.via.partay.app.model.PartyView;
 import dk.via.partay.app.model.QueueItemView;
 import dk.via.partay.app.model.RankedItem;
+import dk.via.partay.app.playback.NowPlayingService;
+import dk.via.partay.app.playback.NowPlayingView;
 import dk.via.partay.app.playlist.PartyPlaylistService;
 import dk.via.partay.app.playlist.PlaylistSyncService;
 import dk.via.partay.app.spotify.SpotifyClient;
@@ -34,10 +36,11 @@ public class QueueService {
     private final TraceRecorder traces;
     private final PartyPlaylistService playlists;
     private final PlaylistSyncService playlistSync;
+    private final NowPlayingService nowPlaying;
 
     public QueueService(DataClient data, SpotifyClient spotify, PartyService parties,
                         Cache<String, TrackInfo> trackCache, TraceRecorder traces, PartyPlaylistService playlists,
-                        PlaylistSyncService playlistSync) {
+                        PlaylistSyncService playlistSync, NowPlayingService nowPlaying) {
         this.data = data;
         this.spotify = spotify;
         this.parties = parties;
@@ -45,9 +48,15 @@ public class QueueService {
         this.traces = traces;
         this.playlists = playlists;
         this.playlistSync = playlistSync;
+        this.nowPlaying = nowPlaying;
     }
 
-    public record Queue(PartyView party, List<RankedItem> items) {
+    /** @param items only the QUEUED songs, ranked. The song that plays now is not in the list. */
+    public record Queue(PartyView party, List<RankedItem> items, NowPlayingView nowPlaying) {
+
+        public Queue(PartyView party, List<RankedItem> items) {
+            this(party, items, null);
+        }
     }
 
     /** The client sends only the track ID. Title, artist and duration always come from Spotify. */
@@ -97,9 +106,13 @@ public class QueueService {
             throw new BadRequestException("Vote value must be -1, 0 or 1");
         }
         PartyService.Member member = parties.requireMember(joinCode, guestId);
-        List<QueueItemView> items = visible(data.listQueueItems(member.party().id()));
-        if (items.stream().noneMatch(i -> i.id() == itemId)) {
+        List<QueueItemView> items = data.listQueueItems(member.party().id());
+        QueueItemView item = findItem(items, itemId);
+        if (item == null || QueueItemView.REMOVED.equals(item.status()) || QueueItemView.PLAYED.equals(item.status())) {
             throw new NotFoundException("Queue item " + itemId + " not found in party " + member.party().joinCode());
+        }
+        if (QueueItemView.PLAYING.equals(item.status())) {
+            throw new ConflictException("This song is already playing");
         }
         if (value == 0) {
             data.deleteVote(itemId, member.guest().id()); // clearing a vote that does not exist is fine
@@ -108,15 +121,22 @@ public class QueueService {
         }
         requestPlaylistSync(member.party().id());
         return new Queue(member.party(),
-                QueueRanker.rank(items, data.listVotes(member.party().id()), member.guest().id()));
+                QueueRanker.rank(QueueItemView.queued(items), data.listVotes(member.party().id()), member.guest().id()),
+                nowPlaying.view(member.party().id(), items).orElse(null));
     }
 
-    /** @param guestId optional, only used for myVote */
+    /**
+     * The ranked queue: only QUEUED songs. The song that plays now is in {@code nowPlaying}, not in the list.
+     *
+     * @param guestId optional, only used for myVote
+     */
     public Queue getQueue(String joinCode, String guestId) {
         PartyView party = parties.getParty(joinCode);
         String me = guestId == null || guestId.isBlank() ? null : guestId.trim();
+        List<QueueItemView> items = data.listQueueItems(party.id());
         return new Queue(party,
-                QueueRanker.rank(visible(data.listQueueItems(party.id())), data.listVotes(party.id()), me));
+                QueueRanker.rank(QueueItemView.queued(items), data.listVotes(party.id()), me),
+                nowPlaying.view(party.id(), items).orElse(null));
     }
 
     /**
@@ -131,17 +151,20 @@ public class QueueService {
     public Queue removeSong(String joinCode, String hostSessionId, long itemId) {
         PartyView party = parties.getParty(joinCode);
         playlists.requireHostOfParty(party.id(), hostSessionId);
-        QueueItemView item = visible(data.listQueueItems(party.id())).stream()
-                .filter(i -> i.id() == itemId)
-                .findFirst()
-                .orElseThrow(() -> new NotFoundException("Queue item " + itemId + " not found in party " + party.joinCode()));
+        // The unfiltered list: a PLAYING song is not in the ranked queue, but removing it is a 409, not a 404.
+        QueueItemView item = findItem(data.listQueueItems(party.id()), itemId);
+        if (item == null || QueueItemView.REMOVED.equals(item.status()) || QueueItemView.PLAYED.equals(item.status())) {
+            throw new NotFoundException("Queue item " + itemId + " not found in party " + party.joinCode());
+        }
         if (QueueItemView.PLAYING.equals(item.status())) {
             throw new ConflictException("This song is playing now. Skip it in the Spotify app.");
         }
         data.updateQueueItemStatus(party.id(), itemId, QueueItemView.REMOVED);
         removeFromPlaylist(party.id(), item.spotifyTrackId());
+        List<QueueItemView> items = data.listQueueItems(party.id());
         return new Queue(party,
-                QueueRanker.rank(visible(data.listQueueItems(party.id())), data.listVotes(party.id()), null));
+                QueueRanker.rank(QueueItemView.queued(items), data.listVotes(party.id()), null),
+                nowPlaying.view(party.id(), items).orElse(null));
     }
 
     /** The queue in Partay is the source of truth: a Spotify failure is logged and the removal stays. */
@@ -165,11 +188,9 @@ public class QueueService {
         return data.updateQueueItemStatus(partyId, removed.id(), QueueItemView.QUEUED);
     }
 
-    /** Songs that were removed or already played are not in the ranked queue. */
-    private static List<QueueItemView> visible(List<QueueItemView> items) {
-        return items.stream()
-                .filter(i -> !QueueItemView.REMOVED.equals(i.status()) && !QueueItemView.PLAYED.equals(i.status()))
-                .toList();
+    /** The item with this id, or null. Looks at every status. */
+    private static QueueItemView findItem(List<QueueItemView> items, long itemId) {
+        return items.stream().filter(i -> i.id() == itemId).findFirst().orElse(null);
     }
 
     /** Plans the reorder of the Spotify playlist. It must never break the queue operation. */

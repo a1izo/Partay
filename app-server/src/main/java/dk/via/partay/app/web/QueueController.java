@@ -3,8 +3,10 @@ package dk.via.partay.app.web;
 import dk.via.partay.app.error.UnauthorizedException;
 import dk.via.partay.app.model.QueueItemView;
 import dk.via.partay.app.model.RankedItem;
+import dk.via.partay.app.playback.NowPlayingView;
 import dk.via.partay.app.service.QueueService;
 import dk.via.partay.app.web.dto.AddSongRequest;
+import dk.via.partay.app.web.dto.NowPlayingResponse;
 import dk.via.partay.app.web.dto.QueueEntryResponse;
 import dk.via.partay.app.web.dto.QueueItemAddedResponse;
 import dk.via.partay.app.web.dto.QueueResponse;
@@ -47,7 +49,9 @@ public class QueueController {
     }
 
     @GetMapping
-    @Operation(summary = "Ranked queue", description = "Ordered by score, then time added. myVote is 0 without X-Guest-Id.")
+    @Operation(summary = "Ranked queue",
+            description = "Only songs that wait (status QUEUED), ordered by score, then time added. myVote is 0 without "
+                    + "X-Guest-Id. nowPlaying is the song that plays now from the party playlist, or null.")
     public QueueResponse get(
             @PathVariable String joinCode,
             @Parameter(in = ParameterIn.HEADER, name = GUEST_HEADER, description = "optional, fills myVote")
@@ -89,8 +93,12 @@ public class QueueController {
     }
 
     private static QueueResponse toResponse(QueueService.Queue q) {
+        NowPlayingView n = q.nowPlaying();
+        NowPlayingResponse nowPlaying = n == null ? null : new NowPlayingResponse(n.spotifyTrackId(), n.title(),
+                n.artist(), n.album(), n.durationMs(), n.progressMs(), n.isPlaying(), n.queueItemId(),
+                n.addedByNickname());
         return new QueueResponse(q.party().joinCode(), q.party().name(),
-                q.items().stream().map(QueueController::toEntry).toList());
+                q.items().stream().map(QueueController::toEntry).toList(), nowPlaying);
     }
 
     private static QueueEntryResponse toEntry(RankedItem r) {
