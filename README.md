@@ -97,15 +97,21 @@ Guests identify themselves with the `X-Guest-Id` header (the `guestId` from crea
 | GET | `/api/parties/{joinCode}` | 404 for an unknown code. Codes are case-insensitive |
 | POST | `/api/parties/{joinCode}/guests` | `{nickname}` → 201 with `guestId`. 409 if the nickname is taken (case-insensitive) |
 | GET | `/api/search?q=&limit=` | q 2–100 chars, limit 1–10 (default 5). Cached 60 s, response says `cached` and `tookMs` |
-| POST | `/api/parties/{joinCode}/queue` | `X-Guest-Id`, `{spotifyTrackId}`. T2 fetches title/artist/duration. 409 for a duplicate |
+| POST | `/api/parties/{joinCode}/queue` | `X-Guest-Id`, `{spotifyTrackId}`. T2 fetches title/artist/duration. 409 for a duplicate. Adds the song to the Spotify playlist and plans a playlist sync |
 | GET | `/api/parties/{joinCode}/queue` | Ranked by score, then time added. Optional `X-Guest-Id` fills `myVote` |
-| PUT | `/api/parties/{joinCode}/queue/{itemId}/vote` | `X-Guest-Id`, `{value: 1, -1 or 0}`. Replaces the earlier vote; 0 clears. Returns the queue |
+| PUT | `/api/parties/{joinCode}/queue/{itemId}/vote` | `X-Guest-Id`, `{value: 1, -1 or 0}`. Replaces the earlier vote; 0 clears. Returns the queue. Plans a playlist sync |
 | DELETE | `/api/parties/{joinCode}/queue/{itemId}` | `X-Host-Session` of the host who created the party. Sets the song to REMOVED, removes it from the Spotify playlist and returns the queue. 401 no or unknown session, 403 not the host, 404 unknown or already removed song, 409 the song plays now. A removed song can be added again |
 | GET | `/api/debug/traces?after=` | Hops of recent requests (read by the demo page) |
 | DELETE | `/api/debug/traces` | Clears the trace buffer |
 
 Status codes: 400 invalid input or missing `X-Guest-Id`, 403 guest not in this party, 404 not found, 409 conflict,
 502/503 T3 or Spotify problems.
+
+### Playlist sync
+
+After a song is added or a vote changes, T2 puts the Spotify party playlist in queue order. Changes inside
+`partay.playlist.sync-delay-ms` (default 750 ms) share one sync. The song that plays now (when known) and
+the songs before it stay in place (risk 11). A Spotify failure is logged and never breaks the queue.
 
 ## Tests
 

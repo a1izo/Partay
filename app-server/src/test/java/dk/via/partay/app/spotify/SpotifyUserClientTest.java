@@ -280,6 +280,33 @@ class SpotifyUserClientTest {
         server.verify();
     }
 
+    private static final String ITEMS_URL = "https://api.spotify.com/v1/playlists/pl123/items?limit=50"
+            + "&fields=next,items(is_local,item(id,type),track(id,type))";
+
+    @Test
+    void playlistTrackIdsReadsTheOrderAndKeepsPositionsForItemsThatAreNoTracks() {
+        server.expect(requestTo(ITEMS_URL))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer tok"))
+                .andRespond(withSuccess("{\"next\":null,\"items\":["
+                        + "{\"is_local\":false,\"item\":{\"id\":\"T1\",\"type\":\"track\"}},"
+                        + "{\"is_local\":true,\"item\":{\"id\":null,\"type\":\"track\"}},"
+                        + "{\"is_local\":false,\"item\":{\"id\":\"E1\",\"type\":\"episode\"}},"
+                        + "{\"is_local\":false,\"item\":null},"
+                        + "{\"is_local\":false,\"track\":{\"id\":\"T5\",\"type\":\"track\"}}"
+                        + "]}", MediaType.APPLICATION_JSON));
+
+        traces.start("PUT", "/api/parties/K7QX2M/queue/1/vote", null);
+        List<String> ids = client.playlistTrackIds("tok", "pl123");
+        RequestTrace trace = traces.finish(200);
+
+        assertEquals(List.of("T1", "non-track:1", "non-track:2", "non-track:3", "T5"), ids);
+        assertTrue(SpotifyUserClient.isNonTrack(ids.get(1)));
+        assertEquals(false, SpotifyUserClient.isNonTrack(ids.get(0)));
+        assertEquals("GET /playlists/pl123/items", trace.hops().get(0).name());
+        server.verify();
+    }
+
     @Test
     void removeTracksSplitsMoreThan100TracksIntoSeveralRequests() {
         List<String> ids = new ArrayList<>();
@@ -294,6 +321,36 @@ class SpotifyUserClientTest {
                 .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
 
         client.removeTracks("tok", "pl123", ids);
+
+        server.verify();
+    }
+
+    @Test
+    void playlistTrackIdsFollowsTheNextLinkAndKeepsAbsolutePositions() {
+        String page2 = "https://api.spotify.com/v1/playlists/pl123/items?offset=50&limit=50"
+                + "&fields=next,items(is_local,item(id,type),track(id,type))";
+        server.expect(requestTo(ITEMS_URL))
+                .andRespond(withSuccess("{\"next\":\"" + page2 + "\",\"items\":["
+                        + "{\"item\":{\"id\":\"T1\",\"type\":\"track\"}},"
+                        + "{\"item\":{\"id\":\"T2\",\"type\":\"track\"}}]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(page2))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer tok"))
+                .andRespond(withSuccess("{\"next\":null,\"items\":["
+                        + "{\"is_local\":true,\"item\":{\"id\":null,\"type\":\"track\"}},"
+                        + "{\"item\":{\"id\":\"T4\",\"type\":\"track\"}}]}", MediaType.APPLICATION_JSON));
+
+        assertEquals(List.of("T1", "T2", "non-track:2", "T4"), client.playlistTrackIds("tok", "pl123"));
+
+        server.verify();
+    }
+
+    @Test
+    void playlistTrackIdsDoesNotFollowANextLinkToAnotherHost() {
+        server.expect(requestTo(ITEMS_URL))
+                .andRespond(withSuccess("{\"next\":\"https://evil.example.com/steal\",\"items\":["
+                        + "{\"item\":{\"id\":\"T1\",\"type\":\"track\"}}]}", MediaType.APPLICATION_JSON));
+
+        assertEquals(List.of("T1"), client.playlistTrackIds("tok", "pl123"));
 
         server.verify();
     }
@@ -328,8 +385,85 @@ class SpotifyUserClientTest {
     }
 
     @Test
+    void playlistTrackIdsOfAnEmptyPlaylistIsEmpty() {
+        server.expect(requestTo(ITEMS_URL))
+                .andRespond(withSuccess("{\"next\":null,\"items\":[]}", MediaType.APPLICATION_JSON));
+        assertEquals(List.of(), client.playlistTrackIds("tok", "pl123"));
+    }
+
+    @Test
+    void playlistTrackIdsWhenRateLimitedIsUpstream503() {
+        server.expect(requestTo(ITEMS_URL))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header(HttpHeaders.RETRY_AFTER, "3"));
+        UpstreamException e = assertThrows(UpstreamException.class, () -> client.playlistTrackIds("tok", "pl123"));
+        assertEquals(503, e.getStatus());
+    }
+
+    @Test
+    void playlistTrackIdsRejectsAPlaylistIdThatIsNotAnId() {
+        assertThrows(IllegalArgumentException.class, () -> client.playlistTrackIds("tok", "../me"));
+    }
+
+    @Test
+    void moveItemsSendsAPutWithRangeStartInsertBeforeAndSnapshotId() {
+        server.expect(requestTo("https://api.spotify.com/v1/playlists/pl123/items"))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer tok"))
+                .andExpect(request -> {
+                    JsonNode body = jsonBody(request);
+                    assertEquals(3, body.get("range_start").asInt());
+                    assertEquals(0, body.get("insert_before").asInt());
+                    assertEquals("snap1", body.get("snapshot_id").asText());
+                    assertEquals(false, body.has("uris"));
+                })
+                .andRespond(withSuccess("{\"snapshot_id\":\"snap2\"}", MediaType.APPLICATION_JSON));
+
+        traces.start("PUT", "/api/parties/K7QX2M/queue/1/vote", null);
+        String snapshot = client.moveItems("tok", "pl123", 3, 0, "snap1");
+        RequestTrace trace = traces.finish(200);
+
+        assertEquals("snap2", snapshot);
+        assertEquals("PUT /playlists/pl123/items", trace.hops().get(0).name());
+        server.verify();
+    }
+
+    @Test
+    void moveItemsWithoutASnapshotIdLeavesItOutOfTheBody() {
+        server.expect(requestTo("https://api.spotify.com/v1/playlists/pl123/items"))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(request -> assertEquals(false, jsonBody(request).has("snapshot_id")))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        assertNull(client.moveItems("tok", "pl123", 2, 5, null));
+
+        server.verify();
+    }
+
+    @Test
+    void moveItemsWhenRateLimitedIsUpstream503() {
+        server.expect(requestTo("https://api.spotify.com/v1/playlists/pl123/items"))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header(HttpHeaders.RETRY_AFTER, "7"));
+        UpstreamException e = assertThrows(UpstreamException.class, () -> client.moveItems("tok", "pl123", 1, 0, null));
+        assertEquals(503, e.getStatus());
+        assertTrue(e.getMessage().contains("7"));
+    }
+
+    @Test
     void removeTracksRejectsAPlaylistIdThatIsNotAnId() {
         assertThrows(IllegalArgumentException.class,
                 () -> client.removeTracks("tok", "../me", List.of("0VjIjW4GlUZAMYd2vXMi3b")));
+    }
+
+    @Test
+    void moveItemsOnAPlaylistOfAnotherAccountIsForbidden() {
+        server.expect(requestTo("https://api.spotify.com/v1/playlists/pl123/items"))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":{\"status\":403,\"message\":\"Insufficient client scope\"}}"));
+        assertThrows(ForbiddenException.class, () -> client.moveItems("tok", "pl123", 1, 0, null));
+    }
+
+    @Test
+    void moveItemsRejectsAPlaylistIdThatIsNotAnId() {
+        assertThrows(IllegalArgumentException.class, () -> client.moveItems("tok", "../me", 1, 0, null));
     }
 }
