@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dk.via.partay.app.error.BadRequestException;
 import dk.via.partay.app.error.ForbiddenException;
+import dk.via.partay.app.error.RateLimitedException;
 import dk.via.partay.app.error.UnauthorizedException;
 import dk.via.partay.app.error.UpstreamException;
 import dk.via.partay.app.spotify.SpotifyUserClient.UserProfile;
@@ -25,8 +26,10 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -465,5 +468,127 @@ class SpotifyUserClientTest {
     @Test
     void moveItemsRejectsAPlaylistIdThatIsNotAnId() {
         assertThrows(IllegalArgumentException.class, () -> client.moveItems("tok", "../me", 1, 0, null));
+    }
+
+    private static final String CURRENTLY_PLAYING_URL =
+            "https://api.spotify.com/v1/me/player/currently-playing?additional_types=track,episode";
+
+    @Test
+    void currentlyPlayingReadsTheTrackProgressAndPlaylistContext() {
+        server.expect(requestTo(CURRENTLY_PLAYING_URL))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer tok"))
+                .andRespond(withSuccess("{\"is_playing\":true,\"progress_ms\":12345,"
+                        + "\"currently_playing_type\":\"track\","
+                        + "\"context\":{\"type\":\"playlist\",\"uri\":\"spotify:playlist:pl123\"},"
+                        + "\"item\":{\"id\":\"0VjIjW4GlUZAMYd2vXMi3b\",\"type\":\"track\",\"is_local\":false}}",
+                        MediaType.APPLICATION_JSON));
+
+        traces.start("GET", "/api/parties/K7QX2M/now-playing", null);
+        Optional<SpotifyUserClient.CurrentlyPlaying> playing = client.currentlyPlaying("tok");
+        RequestTrace trace = traces.finish(200);
+
+        assertEquals(new SpotifyUserClient.CurrentlyPlaying("0VjIjW4GlUZAMYd2vXMi3b", 12345, true,
+                "spotify:playlist:pl123"), playing.orElseThrow());
+        assertEquals("GET /me/player/currently-playing", trace.hops().get(0).name());
+        assertEquals("200", trace.hops().get(0).status());
+        server.verify();
+    }
+
+    @Test
+    void currentlyPlayingReadsAPausedTrack() {
+        server.expect(requestTo(CURRENTLY_PLAYING_URL))
+                .andRespond(withSuccess("{\"is_playing\":false,\"progress_ms\":500,"
+                        + "\"context\":{\"uri\":\"spotify:playlist:pl123\"},"
+                        + "\"item\":{\"id\":\"0VjIjW4GlUZAMYd2vXMi3b\",\"type\":\"track\"}}",
+                        MediaType.APPLICATION_JSON));
+
+        SpotifyUserClient.CurrentlyPlaying playing = client.currentlyPlaying("tok").orElseThrow();
+
+        assertFalse(playing.isPlaying());
+        assertEquals(500, playing.progressMs());
+    }
+
+    @Test
+    void currentlyPlayingGivesNoTrackIdForAnEpisode() {
+        server.expect(requestTo(CURRENTLY_PLAYING_URL))
+                .andRespond(withSuccess("{\"is_playing\":true,\"progress_ms\":1000,"
+                        + "\"currently_playing_type\":\"episode\","
+                        + "\"context\":{\"type\":\"show\",\"uri\":\"spotify:show:abc\"},"
+                        + "\"item\":{\"id\":\"EP1\",\"type\":\"episode\"}}", MediaType.APPLICATION_JSON));
+
+        SpotifyUserClient.CurrentlyPlaying playing = client.currentlyPlaying("tok").orElseThrow();
+
+        assertNull(playing.spotifyTrackId());
+        assertEquals("spotify:show:abc", playing.contextUri());
+    }
+
+    @Test
+    void currentlyPlayingGivesNoTrackIdForALocalFileOrAnAd() {
+        server.expect(requestTo(CURRENTLY_PLAYING_URL))
+                .andRespond(withSuccess("{\"is_playing\":true,\"context\":{\"uri\":\"spotify:playlist:pl123\"},"
+                        + "\"item\":{\"id\":null,\"type\":\"track\",\"is_local\":true}}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(CURRENTLY_PLAYING_URL))
+                .andRespond(withSuccess("{\"is_playing\":true,\"currently_playing_type\":\"ad\",\"item\":null}",
+                        MediaType.APPLICATION_JSON));
+
+        assertNull(client.currentlyPlaying("tok").orElseThrow().spotifyTrackId());
+        SpotifyUserClient.CurrentlyPlaying ad = client.currentlyPlaying("tok").orElseThrow();
+        assertNull(ad.spotifyTrackId());
+        assertNull(ad.contextUri());
+        assertEquals(0, ad.progressMs());
+    }
+
+    @Test
+    void currentlyPlayingWithoutAContextHasANullContextUri() {
+        server.expect(requestTo(CURRENTLY_PLAYING_URL))
+                .andRespond(withSuccess("{\"is_playing\":true,\"progress_ms\":9,\"context\":null,"
+                        + "\"item\":{\"id\":\"0VjIjW4GlUZAMYd2vXMi3b\",\"type\":\"track\"}}", MediaType.APPLICATION_JSON));
+
+        assertNull(client.currentlyPlaying("tok").orElseThrow().contextUri());
+    }
+
+    @Test
+    void currentlyPlayingIsEmptyOn204AndOnAnEmptyBody() {
+        server.expect(requestTo(CURRENTLY_PLAYING_URL)).andRespond(withStatus(HttpStatus.NO_CONTENT));
+        server.expect(requestTo(CURRENTLY_PLAYING_URL)).andRespond(withSuccess("", MediaType.APPLICATION_JSON));
+
+        assertEquals(Optional.empty(), client.currentlyPlaying("tok"));
+        assertEquals(Optional.empty(), client.currentlyPlaying("tok"));
+        server.verify();
+    }
+
+    @Test
+    void currentlyPlayingWhenRateLimitedCarriesTheRetryAfterSeconds() {
+        server.expect(requestTo(CURRENTLY_PLAYING_URL))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header(HttpHeaders.RETRY_AFTER, "7"));
+        RateLimitedException e = assertThrows(RateLimitedException.class, () -> client.currentlyPlaying("tok"));
+        assertEquals(503, e.getStatus());
+        assertEquals(7, e.getRetryAfterSeconds());
+        assertTrue(e.getMessage().contains("7"));
+    }
+
+    @Test
+    void aRateLimitWithoutRetryAfterHasZeroSeconds() {
+        server.expect(requestTo(CURRENTLY_PLAYING_URL)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        RateLimitedException e = assertThrows(RateLimitedException.class, () -> client.currentlyPlaying("tok"));
+        assertEquals(0, e.getRetryAfterSeconds());
+    }
+
+    @Test
+    void currentlyPlayingWithAnExpiredTokenIsUnauthorized() {
+        server.expect(requestTo(CURRENTLY_PLAYING_URL))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":{\"status\":401,\"message\":\"The access token expired\"}}"));
+        assertThrows(UnauthorizedException.class, () -> client.currentlyPlaying("tok"));
+    }
+
+    @Test
+    void currentlyPlayingWithoutTheScopeIsForbidden() {
+        server.expect(requestTo(CURRENTLY_PLAYING_URL))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":{\"status\":403,\"message\":\"Insufficient client scope\"}}"));
+        ForbiddenException e = assertThrows(ForbiddenException.class, () -> client.currentlyPlaying("tok"));
+        assertTrue(e.getMessage().contains("Insufficient client scope"));
     }
 }

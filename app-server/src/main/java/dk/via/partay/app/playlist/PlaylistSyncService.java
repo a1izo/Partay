@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -79,6 +80,7 @@ public class PlaylistSyncService {
 
     /** Plans a sync of this party's playlist. Returns at once and never throws. */
     public void requestSync(long partyId) {
+        nowPlaying.touch(partyId, Instant.now()); // queue activity: the playback poller keeps polling this party
         if (!planned.add(partyId)) {
             return; // a sync is planned already and will read the latest queue
         }
