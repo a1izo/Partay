@@ -18,6 +18,7 @@ service PartayDataService {
 
   rpc AddQueueItem (AddQueueItemRequest) returns (QueueItem);
   rpc ListQueueItems (ListQueueItemsRequest) returns (ListQueueItemsResponse);
+  rpc UpdateQueueItemStatus (UpdateQueueItemStatusRequest) returns (QueueItem);
 
   rpc UpsertVote (UpsertVoteRequest) returns (Vote);
   rpc DeleteVote (DeleteVoteRequest) returns (DeleteVoteResponse);
@@ -67,6 +68,7 @@ message QueueItem {
   string added_by_guest_id = 8;
   string added_by_nickname = 9;
   int64 added_at_ms = 10;
+  string status = 11;       // QUEUED, PLAYING, PLAYED or REMOVED
 }
 
 message Vote {
@@ -116,6 +118,13 @@ message AddQueueItemRequest {
 }
 message ListQueueItemsRequest { int64 party_id = 1; }
 message ListQueueItemsResponse { repeated QueueItem items = 1; }
+
+// Sets the status of one queue item. NOT_FOUND when the item is not in the party, INVALID_ARGUMENT for an unknown status.
+message UpdateQueueItemStatusRequest {
+  int64 party_id = 1;
+  int64 queue_item_id = 2;
+  string status = 3;        // QUEUED, PLAYING, PLAYED or REMOVED
+}
 
 message UpsertVoteRequest {
   int64 queue_item_id = 1;

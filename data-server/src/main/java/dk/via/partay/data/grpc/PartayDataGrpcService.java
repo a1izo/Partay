@@ -164,6 +164,20 @@ public class PartayDataGrpcService extends PartayDataServiceGrpc.PartayDataServi
     }
 
     @Override
+    public void updateQueueItemStatus(UpdateQueueItemStatusRequest request, StreamObserver<QueueItem> observer) {
+        respond(observer, tx, () -> {
+            QueueItemEntity.Status status = parseStatus(request.getStatus());
+            QueueItemEntity item = queueItems.findById(request.getQueueItemId())
+                    .filter(i -> i.getPartyId() == request.getPartyId())
+                    .orElseThrow(() -> notFound("queue item " + request.getQueueItemId() + " not found in party "
+                            + request.getPartyId()));
+            item.setStatus(status);
+            queueItems.saveAndFlush(item);
+            return ProtoMapper.toProto(item);
+        });
+    }
+
+    @Override
     public void upsertVote(UpsertVoteRequest request, StreamObserver<Vote> observer) {
         respond(observer, tx, () -> {
             if (request.getValue() != 1 && request.getValue() != -1) {
@@ -225,6 +239,14 @@ public class PartayDataGrpcService extends PartayDataServiceGrpc.PartayDataServi
     private static void require(String value, String field) {
         if (value == null || value.isBlank()) {
             throw invalid(field + " is required");
+        }
+    }
+
+    private static QueueItemEntity.Status parseStatus(String value) {
+        try {
+            return QueueItemEntity.Status.valueOf(value);
+        } catch (IllegalArgumentException e) {
+            throw invalid("status must be QUEUED, PLAYING, PLAYED or REMOVED, got '" + value + "'");
         }
     }
 

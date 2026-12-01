@@ -8,6 +8,9 @@ import java.time.Instant;
 @Table(name = "queue_item")
 public class QueueItemEntity {
 
+    /** Song status from the domain model. */
+    public enum Status { QUEUED, PLAYING, PLAYED, REMOVED }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -37,6 +40,10 @@ public class QueueItemEntity {
     @Column(name = "added_at", nullable = false)
     private Instant addedAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private Status status = Status.QUEUED;
+
     protected QueueItemEntity() {
     }
 
@@ -61,4 +68,6 @@ public class QueueItemEntity {
     public int getDurationMs() { return durationMs; }
     public GuestEntity getAddedBy() { return addedBy; }
     public Instant getAddedAt() { return addedAt; }
+    public Status getStatus() { return status; }
+    public void setStatus(Status status) { this.status = status; }
 }
