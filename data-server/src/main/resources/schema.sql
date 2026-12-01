@@ -42,9 +42,11 @@ CREATE TABLE IF NOT EXISTS queue_item (
   duration_ms       INT          NOT NULL,
   added_by          CHAR(36)     NOT NULL,
   added_at          TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  status            VARCHAR(10)  NOT NULL DEFAULT 'QUEUED',
   CONSTRAINT fk_item_party FOREIGN KEY (party_id) REFERENCES party(id) ON DELETE CASCADE,
   CONSTRAINT fk_item_guest FOREIGN KEY (added_by) REFERENCES guest(id),
-  CONSTRAINT uq_item_track UNIQUE (party_id, spotify_track_id)
+  CONSTRAINT uq_item_track UNIQUE (party_id, spotify_track_id),
+  CONSTRAINT ck_item_status CHECK (status IN ('QUEUED', 'PLAYING', 'PLAYED', 'REMOVED'))
 );
 
 CREATE TABLE IF NOT EXISTS vote (

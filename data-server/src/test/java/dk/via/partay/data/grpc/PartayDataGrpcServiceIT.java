@@ -185,6 +185,34 @@ class PartayDataGrpcServiceIT {
         assertEquals(Status.Code.INVALID_ARGUMENT, e.getStatus().getCode());
     }
 
+    @Test
+    void updateQueueItemStatusStoresTheStatusAndRejectsAWrongPartyOrStatus() {
+        CreatePartyResponse party = createParty(newCode());
+        CreatePartyResponse otherParty = createParty(newCode());
+        QueueItem item = addItem(party);
+        long partyId = party.getParty().getId();
+        assertEquals("QUEUED", item.getStatus());
+
+        QueueItem removed = stub.updateQueueItemStatus(UpdateQueueItemStatusRequest.newBuilder()
+                .setPartyId(partyId).setQueueItemId(item.getId()).setStatus("REMOVED").build());
+        assertEquals("REMOVED", removed.getStatus());
+        ListQueueItemsResponse listed = stub.listQueueItems(ListQueueItemsRequest.newBuilder().setPartyId(partyId).build());
+        assertEquals(1, listed.getItemsCount());
+        assertEquals("REMOVED", listed.getItems(0).getStatus());
+
+        StatusRuntimeException wrongParty = assertThrows(StatusRuntimeException.class,
+                () -> stub.updateQueueItemStatus(UpdateQueueItemStatusRequest.newBuilder()
+                        .setPartyId(otherParty.getParty().getId()).setQueueItemId(item.getId()).setStatus("QUEUED").build()));
+        assertEquals(Status.Code.NOT_FOUND, wrongParty.getStatus().getCode());
+
+        StatusRuntimeException badStatus = assertThrows(StatusRuntimeException.class,
+                () -> stub.updateQueueItemStatus(UpdateQueueItemStatusRequest.newBuilder()
+                        .setPartyId(partyId).setQueueItemId(item.getId()).setStatus("DONE").build()));
+        assertEquals(Status.Code.INVALID_ARGUMENT, badStatus.getStatus().getCode());
+        assertEquals("REMOVED", stub.listQueueItems(ListQueueItemsRequest.newBuilder().setPartyId(partyId).build())
+                .getItems(0).getStatus());
+    }
+
     private QueueItem addItem(CreatePartyResponse party) {
         QueueItem item = stub.addQueueItem(AddQueueItemRequest.newBuilder()
                 .setPartyId(party.getParty().getId()).setSpotifyTrackId("0VjIjW4GlUZAMYd2vXMi3b")

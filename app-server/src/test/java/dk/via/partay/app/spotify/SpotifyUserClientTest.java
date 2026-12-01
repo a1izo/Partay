@@ -257,4 +257,79 @@ class SpotifyUserClientTest {
         assertThrows(IllegalArgumentException.class,
                 () -> client.addTracks("tok", "../me", List.of("0VjIjW4GlUZAMYd2vXMi3b")));
     }
+
+    @Test
+    void removeTracksSendsADeleteWithTrackUrisToTheItemsEndpoint() {
+        server.expect(requestTo("https://api.spotify.com/v1/playlists/pl123/items"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer tok"))
+                .andExpect(request -> {
+                    JsonNode items = jsonBody(request).get("items");
+                    assertEquals(2, items.size());
+                    assertEquals("spotify:track:0VjIjW4GlUZAMYd2vXMi3b", items.get(0).get("uri").asText());
+                    assertEquals("spotify:track:11dFghVXANMlKmJXsNCbNl", items.get(1).get("uri").asText());
+                })
+                .andRespond(withSuccess("{\"snapshot_id\":\"abc\"}", MediaType.APPLICATION_JSON));
+
+        traces.start("DELETE", "/api/parties/K7QX2M/queue/3", null);
+        client.removeTracks("tok", "pl123", List.of("0VjIjW4GlUZAMYd2vXMi3b", "11dFghVXANMlKmJXsNCbNl"));
+        RequestTrace trace = traces.finish(200);
+
+        assertEquals("DELETE /playlists/pl123/items", trace.hops().get(0).name());
+        assertEquals("200", trace.hops().get(0).status());
+        server.verify();
+    }
+
+    @Test
+    void removeTracksSplitsMoreThan100TracksIntoSeveralRequests() {
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < 101; i++) {
+            ids.add(String.format("%022d", i));
+        }
+        server.expect(requestTo("https://api.spotify.com/v1/playlists/pl123/items"))
+                .andExpect(request -> assertEquals(100, jsonBody(request).get("items").size()))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://api.spotify.com/v1/playlists/pl123/items"))
+                .andExpect(request -> assertEquals(1, jsonBody(request).get("items").size()))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        client.removeTracks("tok", "pl123", ids);
+
+        server.verify();
+    }
+
+    @Test
+    void removeTracksWithAnExpiredTokenIsUnauthorized() {
+        server.expect(requestTo("https://api.spotify.com/v1/playlists/pl123/items"))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":{\"status\":401,\"message\":\"The access token expired\"}}"));
+        assertThrows(UnauthorizedException.class,
+                () -> client.removeTracks("tok", "pl123", List.of("0VjIjW4GlUZAMYd2vXMi3b")));
+    }
+
+    @Test
+    void removeTracksFromAPlaylistOfAnotherAccountIsForbidden() {
+        server.expect(requestTo("https://api.spotify.com/v1/playlists/pl123/items"))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":{\"status\":403,\"message\":\"Insufficient client scope\"}}"));
+        ForbiddenException e = assertThrows(ForbiddenException.class,
+                () -> client.removeTracks("tok", "pl123", List.of("0VjIjW4GlUZAMYd2vXMi3b")));
+        assertTrue(e.getMessage().contains("Insufficient client scope"));
+    }
+
+    @Test
+    void removeTracksWhenRateLimitedIsUpstream503() {
+        server.expect(requestTo("https://api.spotify.com/v1/playlists/pl123/items"))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header(HttpHeaders.RETRY_AFTER, "7"));
+        UpstreamException e = assertThrows(UpstreamException.class,
+                () -> client.removeTracks("tok", "pl123", List.of("0VjIjW4GlUZAMYd2vXMi3b")));
+        assertEquals(503, e.getStatus());
+        assertTrue(e.getMessage().contains("7"));
+    }
+
+    @Test
+    void removeTracksRejectsAPlaylistIdThatIsNotAnId() {
+        assertThrows(IllegalArgumentException.class,
+                () -> client.removeTracks("tok", "../me", List.of("0VjIjW4GlUZAMYd2vXMi3b")));
+    }
 }

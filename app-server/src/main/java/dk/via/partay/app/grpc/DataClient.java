@@ -114,6 +114,14 @@ public class DataClient {
         return items;
     }
 
+    /** Sets the status of a queue item (QUEUED, PLAYING, PLAYED or REMOVED) and drops the cached queue. */
+    public QueueItemView updateQueueItemStatus(long partyId, long queueItemId, String status) {
+        QueueItemView item = itemView(call(s -> s.updateQueueItemStatus(UpdateQueueItemStatusRequest.newBuilder()
+                .setPartyId(partyId).setQueueItemId(queueItemId).setStatus(status).build())));
+        cache.evict(queueKey(partyId));
+        return item;
+    }
+
     public VoteView upsertVote(long queueItemId, String guestId, int value) {
         return voteView(call(s -> s.upsertVote(UpsertVoteRequest.newBuilder()
                 .setQueueItemId(queueItemId).setGuestId(guestId).setValue(value).build())));
@@ -187,7 +195,7 @@ public class DataClient {
     private static QueueItemView itemView(QueueItem q) {
         return new QueueItemView(q.getId(), q.getPartyId(), q.getSpotifyTrackId(), q.getTitle(), q.getArtist(),
                 q.getAlbum(), q.getDurationMs(), q.getAddedByGuestId(), q.getAddedByNickname(),
-                Instant.ofEpochMilli(q.getAddedAtMs()));
+                Instant.ofEpochMilli(q.getAddedAtMs()), q.getStatus());
     }
 
     private static VoteView voteView(Vote v) {

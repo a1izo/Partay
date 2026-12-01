@@ -1,0 +1,65 @@
+package dk.via.partay.app.web;
+
+import dk.via.partay.app.error.ForbiddenException;
+import dk.via.partay.app.error.UnauthorizedException;
+import dk.via.partay.app.model.PartyView;
+import dk.via.partay.app.model.QueueItemView;
+import dk.via.partay.app.model.RankedItem;
+import dk.via.partay.app.service.QueueService;
+import dk.via.partay.app.web.dto.QueueResponse;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class QueueControllerTest {
+
+    private static final String CODE = "K7QX2M";
+    private static final String SESSION = "host-session-1";
+    private static final PartyView PARTY = new PartyView(1, CODE, "Friday pre-drinks", Instant.now());
+    private static final QueueItemView ITEM = new QueueItemView(3, 1, "0VjIjW4GlUZAMYd2vXMi3b", "Blinding Lights",
+            "The Weeknd", "After Hours", 200040, "9a7e0000-0000-0000-0000-000000000001", "Sofia", Instant.now(),
+            "QUEUED");
+
+    private QueueService queue;
+    private QueueController controller;
+
+    @BeforeEach
+    void setUp() {
+        queue = mock(QueueService.class);
+        controller = new QueueController(queue);
+    }
+
+    @Test
+    void removeReturnsTheRankedQueueWithTheStatusOfEachSong() {
+        when(queue.removeSong(CODE, SESSION, 9))
+                .thenReturn(new QueueService.Queue(PARTY, List.of(new RankedItem(1, ITEM, 0, 0, 0, 0))));
+
+        QueueResponse r = controller.remove(CODE, 9, SESSION);
+
+        assertEquals(CODE, r.joinCode());
+        assertEquals(1, r.items().size());
+        assertEquals(3, r.items().get(0).itemId());
+        assertEquals("QUEUED", r.items().get(0).status());
+    }
+
+    @Test
+    void removeWithoutTheHostHeaderIsUnauthorizedAndNothingHappens() {
+        assertThrows(UnauthorizedException.class, () -> controller.remove(CODE, 3, null));
+        assertThrows(UnauthorizedException.class, () -> controller.remove(CODE, 3, " "));
+        verifyNoInteractions(queue);
+    }
+
+    @Test
+    void removeByANonHostPassesTheForbiddenOn() {
+        when(queue.removeSong(CODE, "other", 3)).thenThrow(new ForbiddenException("Only the host"));
+        assertThrows(ForbiddenException.class, () -> controller.remove(CODE, 3, "other"));
+    }
+}
