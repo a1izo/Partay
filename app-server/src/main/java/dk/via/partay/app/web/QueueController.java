@@ -1,5 +1,6 @@
 package dk.via.partay.app.web;
 
+import dk.via.partay.app.error.UnauthorizedException;
 import dk.via.partay.app.model.QueueItemView;
 import dk.via.partay.app.model.RankedItem;
 import dk.via.partay.app.service.QueueService;
@@ -11,6 +12,7 @@ import dk.via.partay.app.web.dto.VoteRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
 public class QueueController {
 
     static final String GUEST_HEADER = "X-Guest-Id";
+    static final String HOST_HEADER = "X-Host-Session";
 
     private final QueueService queue;
 
@@ -64,6 +67,27 @@ public class QueueController {
         return toResponse(queue.vote(joinCode, guestId, itemId, request.value()));
     }
 
+    @DeleteMapping("/{itemId}")
+    @Operation(summary = "Remove a song (host only)",
+            description = "The song gets status REMOVED, leaves the ranked queue and is removed from the Spotify "
+                    + "playlist. A Spotify failure does not undo the removal. Send the hostSessionId of the host "
+                    + "who created the party as X-Host-Session. Returns the full ranked queue, like GET.")
+    @ApiResponse(responseCode = "401", description = "Missing or unknown host session")
+    @ApiResponse(responseCode = "403", description = "The session is not the host of this party")
+    @ApiResponse(responseCode = "404", description = "Unknown party, or the song is not in the queue (also when already removed)")
+    @ApiResponse(responseCode = "409", description = "The song plays now. Skip it in the Spotify app")
+    public QueueResponse remove(
+            @PathVariable String joinCode,
+            @PathVariable long itemId,
+            @Parameter(in = ParameterIn.HEADER, name = HOST_HEADER, required = true,
+                    description = "hostSessionId from the Spotify login")
+            @RequestHeader(value = HOST_HEADER, required = false) String hostSessionId) {
+        if (hostSessionId == null || hostSessionId.isBlank()) {
+            throw new UnauthorizedException("Header X-Host-Session is required");
+        }
+        return toResponse(queue.removeSong(joinCode, hostSessionId, itemId));
+    }
+
     private static QueueResponse toResponse(QueueService.Queue q) {
         return new QueueResponse(q.party().joinCode(), q.party().name(),
                 q.items().stream().map(QueueController::toEntry).toList());
@@ -72,6 +96,7 @@ public class QueueController {
     private static QueueEntryResponse toEntry(RankedItem r) {
         QueueItemView i = r.item();
         return new QueueEntryResponse(r.position(), i.id(), i.spotifyTrackId(), i.title(), i.artist(), i.album(),
-                i.addedByNickname(), r.score(), r.upvotes(), r.downvotes(), r.myVote(), i.durationMs(), i.addedAt());
+                i.addedByNickname(), r.score(), r.upvotes(), r.downvotes(), r.myVote(), i.durationMs(), i.addedAt(),
+                i.status());
     }
 }

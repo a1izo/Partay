@@ -37,9 +37,10 @@ class QueueServiceTest {
     private static final String TRACK_ID = "0VjIjW4GlUZAMYd2vXMi3b";
     private static final PartyView PARTY = new PartyView(1, CODE, "Friday pre-drinks", Instant.now());
     private static final GuestView SOFIA = new GuestView(SOFIA_ID, 1, "Sofia", "GUEST", Instant.now());
+    private static final String HOST_SESSION = "host-session-1";
     private static final TrackInfo BLINDING = new TrackInfo(TRACK_ID, "Blinding Lights", "The Weeknd", "After Hours", 200040, null);
     private static final QueueItemView ITEM = new QueueItemView(3, 1, TRACK_ID, "Blinding Lights", "The Weeknd",
-            "After Hours", 200040, SOFIA_ID, "Sofia", Instant.now());
+            "After Hours", 200040, SOFIA_ID, "Sofia", Instant.now(), "QUEUED");
 
     private DataClient data;
     private SpotifyClient spotify;
@@ -175,6 +176,122 @@ class QueueServiceTest {
         when(data.addQueueItem(anyLong(), anyString(), anyString(), anyString(), anyString(), anyInt(), anyString()))
                 .thenThrow(new ConflictException("Duplicate entry"));
         assertThrows(ConflictException.class, () -> service.addSong(CODE, SOFIA_ID, TRACK_ID));
+        verifyNoInteractions(playlists);
+    }
+
+    private static QueueItemView withStatus(QueueItemView item, String status) {
+        return new QueueItemView(item.id(), item.partyId(), item.spotifyTrackId(), item.title(), item.artist(),
+                item.album(), item.durationMs(), item.addedByGuestId(), item.addedByNickname(), item.addedAt(), status);
+    }
+
+    @Test
+    void theHostRemovesASongSoItGetsStatusRemovedAndLeavesThePlaylist() {
+        QueueItemView removed = withStatus(ITEM, "REMOVED");
+        when(data.listQueueItems(1)).thenReturn(List.of(ITEM)).thenReturn(List.of(removed));
+
+        QueueService.Queue queue = service.removeSong(CODE, HOST_SESSION, 3);
+
+        verify(playlists).requireHostOfParty(1, HOST_SESSION);
+        verify(data).updateQueueItemStatus(1, 3, "REMOVED");
+        verify(playlists).removeTrack(1, TRACK_ID);
+        assertEquals(List.of(), queue.items());
+    }
+
+    @Test
+    void aSpotifyFailureWhileRemovingKeepsTheRemoval() {
+        doThrow(new UpstreamException(502, "Spotify down")).when(playlists).removeTrack(1, TRACK_ID);
+
+        QueueService.Queue queue = assertDoesNotThrow(() -> service.removeSong(CODE, HOST_SESSION, 3));
+
+        verify(data).updateQueueItemStatus(1, 3, "REMOVED");
+        assertEquals(1, queue.party().id());
+    }
+
+    @Test
+    void aGuestWhoIsNotTheHostCannotRemoveASong() {
+        doThrow(new ForbiddenException("Only the host of this party can do this")).when(playlists)
+                .requireHostOfParty(1, "other-session");
+
+        assertThrows(ForbiddenException.class, () -> service.removeSong(CODE, "other-session", 3));
+
+        verify(data, never()).updateQueueItemStatus(anyLong(), anyLong(), anyString());
+        verify(playlists, never()).removeTrack(anyLong(), anyString());
+    }
+
+    @Test
+    void removingAnUnknownItemIsNotFound() {
+        assertThrows(NotFoundException.class, () -> service.removeSong(CODE, HOST_SESSION, 99));
+        verify(data, never()).updateQueueItemStatus(anyLong(), anyLong(), anyString());
+    }
+
+    @Test
+    void removingAnAlreadyRemovedOrPlayedItemIsNotFound() {
+        when(data.listQueueItems(1)).thenReturn(List.of(withStatus(ITEM, "REMOVED")));
+        assertThrows(NotFoundException.class, () -> service.removeSong(CODE, HOST_SESSION, 3));
+        when(data.listQueueItems(1)).thenReturn(List.of(withStatus(ITEM, "PLAYED")));
+        assertThrows(NotFoundException.class, () -> service.removeSong(CODE, HOST_SESSION, 3));
+        verify(data, never()).updateQueueItemStatus(anyLong(), anyLong(), anyString());
+    }
+
+    @Test
+    void theSongThatPlaysNowCannotBeRemoved() {
+        when(data.listQueueItems(1)).thenReturn(List.of(withStatus(ITEM, "PLAYING")));
+
+        ConflictException e = assertThrows(ConflictException.class, () -> service.removeSong(CODE, HOST_SESSION, 3));
+
+        assertEquals("This song is playing now. Skip it in the Spotify app.", e.getMessage());
+        verify(data, never()).updateQueueItemStatus(anyLong(), anyLong(), anyString());
+        verify(playlists, never()).removeTrack(anyLong(), anyString());
+    }
+
+    @Test
+    void removedAndPlayedSongsAreNotInTheQueue() {
+        QueueItemView queued = withStatus(ITEM, "QUEUED");
+        QueueItemView removed = new QueueItemView(4, 1, "11dFghVXANMlKmJXsNCbNl", "Levitating", "Dua Lipa",
+                "Future Nostalgia", 203000, SOFIA_ID, "Sofia", Instant.now(), "REMOVED");
+        QueueItemView played = new QueueItemView(5, 1, "7qiZfU4dY1lWllzX7mPBI3", "Shape of You", "Ed Sheeran",
+                "Divide", 233000, SOFIA_ID, "Sofia", Instant.now(), "PLAYED");
+        when(data.listQueueItems(1)).thenReturn(List.of(queued, removed, played));
+
+        QueueService.Queue queue = service.getQueue(CODE, null);
+
+        assertEquals(1, queue.items().size());
+        assertEquals(3, queue.items().get(0).item().id());
+    }
+
+    @Test
+    void votingOnARemovedSongIsNotFound() {
+        when(data.listQueueItems(1)).thenReturn(List.of(withStatus(ITEM, "REMOVED")));
+        assertThrows(NotFoundException.class, () -> service.vote(CODE, SOFIA_ID, 3, 1));
+        verify(data, never()).upsertVote(anyLong(), anyString(), anyInt());
+    }
+
+    @Test
+    void addingARemovedSongAgainPutsItBackInTheQueueAndOnThePlaylist() {
+        trackCache.put(TRACK_ID, BLINDING);
+        QueueItemView removed = withStatus(ITEM, "REMOVED");
+        when(data.listQueueItems(1)).thenReturn(List.of(removed));
+        when(data.addQueueItem(anyLong(), anyString(), anyString(), anyString(), anyString(), anyInt(), anyString()))
+                .thenThrow(new ConflictException("Duplicate entry"));
+        when(data.updateQueueItemStatus(1, 3, "QUEUED")).thenReturn(ITEM);
+
+        QueueItemView added = service.addSong(CODE, SOFIA_ID, TRACK_ID);
+
+        assertEquals(ITEM, added);
+        verify(data).updateQueueItemStatus(1, 3, "QUEUED");
+        verify(playlists).addTrack(1, TRACK_ID);
+    }
+
+    @Test
+    void addingASongThatIsPlayedStaysAConflict() {
+        trackCache.put(TRACK_ID, BLINDING);
+        when(data.listQueueItems(1)).thenReturn(List.of(withStatus(ITEM, "PLAYED")));
+        when(data.addQueueItem(anyLong(), anyString(), anyString(), anyString(), anyString(), anyInt(), anyString()))
+                .thenThrow(new ConflictException("Duplicate entry"));
+
+        assertThrows(ConflictException.class, () -> service.addSong(CODE, SOFIA_ID, TRACK_ID));
+
+        verify(data, never()).updateQueueItemStatus(anyLong(), anyLong(), anyString());
         verifyNoInteractions(playlists);
     }
 }

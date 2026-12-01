@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -120,5 +121,67 @@ class PartyPlaylistServiceTest {
     @Test
     void retryForAPartyNobodyHostedIsForbidden() {
         assertThrows(ForbiddenException.class, () -> service.retryFor(9, "X", "AAAAAA", SESSION));
+    }
+
+    @Test
+    void removeTrackTakesTheTrackOffThePartyPlaylistWithTheHostToken() {
+        store.save(7, new PartyPlaylist("pl1", "url", SESSION));
+
+        service.removeTrack(7, TRACK_ID);
+
+        verify(spotify).removeTracks("tok", "pl1", List.of(TRACK_ID));
+    }
+
+    @Test
+    void removeTrackDoesNothingWhenThePartyHasNoPlaylist() {
+        service.removeTrack(7, TRACK_ID);
+
+        verifyNoInteractions(spotify);
+        verifyNoInteractions(tokens);
+    }
+
+    @Test
+    void removeTrackPassesASpotifyFailureOnToTheCaller() {
+        store.save(7, new PartyPlaylist("pl1", "url", SESSION));
+        org.mockito.Mockito.doThrow(new UpstreamException(502, "down")).when(spotify)
+                .removeTracks("tok", "pl1", List.of(TRACK_ID));
+        assertThrows(UpstreamException.class, () -> service.removeTrack(7, TRACK_ID));
+    }
+
+    @Test
+    void requireHostOfPartyAcceptsTheSessionThatCreatedThePlaylist() {
+        when(spotify.createPlaylist("tok", "Partay: Friday", "Made with Partay. Join code K7QX2M"))
+                .thenReturn(new SpotifyUserClient.Playlist("pl1", "url"));
+        service.createFor(7, "Friday", "K7QX2M", SESSION);
+
+        assertDoesNotThrow(() -> service.requireHostOfParty(7, SESSION));
+    }
+
+    @Test
+    void requireHostOfPartyAcceptsTheHostEvenWhenThePlaylistFailed() {
+        when(spotify.createPlaylist("tok", "Partay: Friday", "Made with Partay. Join code K7QX2M"))
+                .thenThrow(new UpstreamException(502, "down"));
+        assertThrows(UpstreamException.class, () -> service.createFor(7, "Friday", "K7QX2M", SESSION));
+
+        assertDoesNotThrow(() -> service.requireHostOfParty(7, SESSION));
+    }
+
+    @Test
+    void requireHostOfPartyIsForbiddenForAnotherHostSession() {
+        when(tokens.accessToken("other")).thenReturn("tok2");
+        store.save(7, new PartyPlaylist("pl1", "url", SESSION));
+
+        assertThrows(ForbiddenException.class, () -> service.requireHostOfParty(7, "other"));
+    }
+
+    @Test
+    void requireHostOfPartyIsForbiddenForAPartyWithoutAHost() {
+        assertThrows(ForbiddenException.class, () -> service.requireHostOfParty(9, SESSION));
+    }
+
+    @Test
+    void requireHostOfPartyIsUnauthorizedForAnUnknownSession() {
+        when(tokens.accessToken("nope")).thenThrow(new UnauthorizedException("Unknown host session"));
+        assertThrows(UnauthorizedException.class, () -> service.requireHostOfParty(7, "nope"));
     }
 }
