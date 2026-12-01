@@ -5,6 +5,7 @@ import dk.via.partay.app.error.UnauthorizedException;
 import dk.via.partay.app.model.PartyView;
 import dk.via.partay.app.model.QueueItemView;
 import dk.via.partay.app.model.RankedItem;
+import dk.via.partay.app.playback.NowPlayingView;
 import dk.via.partay.app.service.QueueService;
 import dk.via.partay.app.web.dto.QueueResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,6 +15,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -61,5 +63,29 @@ class QueueControllerTest {
     void removeByANonHostPassesTheForbiddenOn() {
         when(queue.removeSong(CODE, "other", 3)).thenThrow(new ForbiddenException("Only the host"));
         assertThrows(ForbiddenException.class, () -> controller.remove(CODE, 3, "other"));
+    }
+
+    @Test
+    void getCarriesTheNowPlayingSongAsTheLastField() {
+        NowPlayingView playing = new NowPlayingView("11dFghVXANMlKmJXsNCbNl", "Levitating", "Dua Lipa",
+                "Future Nostalgia", 203000, 41000, true, 4L, "Sofia");
+        when(queue.getQueue(CODE, null)).thenReturn(new QueueService.Queue(PARTY, List.of(), playing));
+
+        QueueResponse r = controller.get(CODE, null);
+
+        assertEquals("11dFghVXANMlKmJXsNCbNl", r.nowPlaying().spotifyTrackId());
+        assertEquals("Levitating", r.nowPlaying().title());
+        assertEquals(41000, r.nowPlaying().progressMs());
+        assertEquals(true, r.nowPlaying().isPlaying());
+        assertEquals(4L, r.nowPlaying().queueItemId());
+        assertEquals("Sofia", r.nowPlaying().addedByNickname());
+    }
+
+    @Test
+    void getHasNoNowPlayingWhenNothingPlays() {
+        when(queue.getQueue(CODE, null))
+                .thenReturn(new QueueService.Queue(PARTY, List.of(new RankedItem(1, ITEM, 0, 0, 0, 0))));
+
+        assertNull(controller.get(CODE, null).nowPlaying());
     }
 }

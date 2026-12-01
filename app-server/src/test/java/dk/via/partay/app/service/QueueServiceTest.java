@@ -12,6 +12,9 @@ import dk.via.partay.app.model.GuestView;
 import dk.via.partay.app.model.PartyView;
 import dk.via.partay.app.model.QueueItemView;
 import dk.via.partay.app.model.VoteView;
+import dk.via.partay.app.playback.NowPlaying;
+import dk.via.partay.app.playback.NowPlayingService;
+import dk.via.partay.app.playback.NowPlayingStore;
 import dk.via.partay.app.playlist.PartyPlaylistService;
 import dk.via.partay.app.playlist.PlaylistSyncService;
 import dk.via.partay.app.spotify.SpotifyClient;
@@ -25,7 +28,10 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -48,6 +54,7 @@ class QueueServiceTest {
     private Cache<String, TrackInfo> trackCache;
     private PartyPlaylistService playlists;
     private PlaylistSyncService playlistSync;
+    private NowPlayingStore nowPlayingStore;
     private QueueService service;
 
     @BeforeEach
@@ -58,7 +65,10 @@ class QueueServiceTest {
         PartyService parties = new PartyService(data, new JoinCodeGenerator());
         playlists = mock(PartyPlaylistService.class);
         playlistSync = mock(PlaylistSyncService.class);
-        service = new QueueService(data, spotify, parties, trackCache, new TraceRecorder(), playlists, playlistSync);
+        nowPlayingStore = new NowPlayingStore();
+        NowPlayingService nowPlaying = new NowPlayingService(nowPlayingStore, data, spotify, trackCache);
+        service = new QueueService(data, spotify, parties, trackCache, new TraceRecorder(), playlists, playlistSync,
+                nowPlaying);
 
         when(data.getPartyByJoinCode(CODE)).thenReturn(PARTY);
         when(data.getGuest(SOFIA_ID)).thenReturn(SOFIA);
@@ -350,5 +360,138 @@ class QueueServiceTest {
                 .thenReturn(ITEM);
         doThrow(new IllegalStateException("executor stopped")).when(playlistSync).requestSync(1);
         assertEquals(ITEM, assertDoesNotThrow(() -> service.addSong(CODE, SOFIA_ID, TRACK_ID)));
+    }
+
+    private static QueueItemView item(long id, String trackId, String status) {
+        return new QueueItemView(id, 1, trackId, "Title " + id, "Artist " + id, "Album " + id, 180000 + (int) id,
+                SOFIA_ID, "Sofia", Instant.parse("2026-12-01T09:00:00Z").plusSeconds(id), status);
+    }
+
+    @Test
+    void getQueueRanksOnlyQueuedSongs() {
+        when(data.listQueueItems(1)).thenReturn(List.of(
+                item(3, TRACK_ID, "QUEUED"),
+                item(4, "11dFghVXANMlKmJXsNCbNl", "PLAYING"),
+                item(5, "7qiZfU4dY1lWllzX7mPBI3", "REMOVED"),
+                item(6, "2takcwOaAZWiXQijPHIx7B", "PLAYED"),
+                item(7, "3n3Ppam7vgaVa1iaRUc9Lp", "QUEUED")));
+
+        QueueService.Queue queue = service.getQueue(CODE, null);
+
+        assertEquals(List.of(3L, 7L), queue.items().stream().map(r -> r.item().id()).toList());
+        assertEquals(List.of(1, 2), queue.items().stream().map(r -> r.position()).toList());
+    }
+
+    @Test
+    void nowPlayingIsNullWhenNothingPlaysFromThePartyPlaylist() {
+        assertNull(service.getQueue(CODE, null).nowPlaying());
+    }
+
+    @Test
+    void nowPlayingIsFilledFromTheQueueItemAndTheSongIsNotInTheRankedQueue() {
+        when(data.listQueueItems(1)).thenReturn(List.of(withStatus(ITEM, "PLAYING")));
+        nowPlayingStore.put(1, new NowPlaying(TRACK_ID, 42000, true, Instant.now()));
+
+        QueueService.Queue queue = service.getQueue(CODE, null);
+
+        assertEquals(List.of(), queue.items());
+        assertEquals(TRACK_ID, queue.nowPlaying().spotifyTrackId());
+        assertEquals("Blinding Lights", queue.nowPlaying().title());
+        assertEquals("The Weeknd", queue.nowPlaying().artist());
+        assertEquals("After Hours", queue.nowPlaying().album());
+        assertEquals(200040, queue.nowPlaying().durationMs());
+        assertEquals(42000, queue.nowPlaying().progressMs());
+        assertTrue(queue.nowPlaying().isPlaying());
+        assertEquals(3L, queue.nowPlaying().queueItemId());
+        assertEquals("Sofia", queue.nowPlaying().addedByNickname());
+        verifyNoInteractions(spotify);
+    }
+
+    @Test
+    void nowPlayingOfASongOutsideTheQueueComesFromSpotifyOnceAndThenFromTheCache() {
+        String other = "7qiZfU4dY1lWllzX7mPBI3";
+        when(spotify.getTrack(other)).thenReturn(new TrackInfo(other, "Shape of You", "Ed Sheeran", "Divide", 233000, null));
+        nowPlayingStore.put(1, new NowPlaying(other, 1000, false, Instant.now()));
+
+        QueueService.Queue first = service.getQueue(CODE, null);
+        QueueService.Queue second = service.getQueue(CODE, null);
+
+        assertEquals("Shape of You", first.nowPlaying().title());
+        assertEquals("Ed Sheeran", first.nowPlaying().artist());
+        assertEquals(233000, first.nowPlaying().durationMs());
+        assertFalse(first.nowPlaying().isPlaying());
+        assertNull(first.nowPlaying().queueItemId());
+        assertNull(first.nowPlaying().addedByNickname());
+        assertEquals("Shape of You", second.nowPlaying().title());
+        verify(spotify, times(1)).getTrack(other);
+    }
+
+    @Test
+    void aSpotifyFailureWhileLookingUpTheNowPlayingSongDoesNotBreakTheQueue() {
+        String other = "7qiZfU4dY1lWllzX7mPBI3";
+        when(spotify.getTrack(other)).thenThrow(new UpstreamException(503, "Spotify unreachable"));
+        nowPlayingStore.put(1, new NowPlaying(other, 1000, true, Instant.now()));
+
+        QueueService.Queue queue = assertDoesNotThrow(() -> service.getQueue(CODE, null));
+
+        assertEquals(other, queue.nowPlaying().spotifyTrackId());
+        assertNull(queue.nowPlaying().title());
+        assertEquals(1, queue.items().size());
+    }
+
+    @Test
+    void aRemovedSongThatStillPlaysIsLookedUpAtSpotifyAndHasNoQueueItem() {
+        when(data.listQueueItems(1)).thenReturn(List.of(withStatus(ITEM, "REMOVED")));
+        nowPlayingStore.put(1, new NowPlaying(TRACK_ID, 1000, true, Instant.now()));
+        trackCache.put(TRACK_ID, BLINDING);
+
+        QueueService.Queue queue = service.getQueue(CODE, null);
+
+        assertNull(queue.nowPlaying().queueItemId());
+        assertEquals("Blinding Lights", queue.nowPlaying().title());
+    }
+
+    @Test
+    void theVoteResponseAlsoCarriesTheNowPlayingSong() {
+        when(data.listQueueItems(1)).thenReturn(List.of(ITEM, item(4, "11dFghVXANMlKmJXsNCbNl", "PLAYING")));
+        nowPlayingStore.put(1, new NowPlaying("11dFghVXANMlKmJXsNCbNl", 5, true, Instant.now()));
+
+        QueueService.Queue queue = service.vote(CODE, SOFIA_ID, 3, 1);
+
+        assertEquals(1, queue.items().size());
+        assertEquals(4L, queue.nowPlaying().queueItemId());
+    }
+
+    @Test
+    void votingOnTheSongThatPlaysNowIsAConflict() {
+        when(data.listQueueItems(1)).thenReturn(List.of(withStatus(ITEM, "PLAYING")));
+
+        ConflictException e = assertThrows(ConflictException.class, () -> service.vote(CODE, SOFIA_ID, 3, 1));
+
+        assertEquals("This song is already playing", e.getMessage());
+        verify(data, never()).upsertVote(anyLong(), anyString(), anyInt());
+        verify(data, never()).deleteVote(anyLong(), anyString());
+        verifyNoInteractions(playlistSync);
+    }
+
+    @Test
+    void votingOnAPlayedSongIsNotFound() {
+        when(data.listQueueItems(1)).thenReturn(List.of(withStatus(ITEM, "PLAYED")));
+        assertThrows(NotFoundException.class, () -> service.vote(CODE, SOFIA_ID, 3, 1));
+        verify(data, never()).upsertVote(anyLong(), anyString(), anyInt());
+    }
+
+    @Test
+    void theQueueAfterARemovalListsOnlyQueuedSongsAndKeepsTheNowPlayingSong() {
+        QueueItemView playing = item(4, "11dFghVXANMlKmJXsNCbNl", "PLAYING");
+        when(data.listQueueItems(1)).thenReturn(List.of(ITEM, playing))
+                .thenReturn(List.of(withStatus(ITEM, "REMOVED"), playing));
+        nowPlayingStore.put(1, new NowPlaying("11dFghVXANMlKmJXsNCbNl", 5, true, Instant.now()));
+
+        QueueService.Queue queue = service.removeSong(CODE, HOST_SESSION, 3);
+
+        assertEquals(List.of(), queue.items());
+        assertEquals(4L, queue.nowPlaying().queueItemId());
+        verify(data).updateQueueItemStatus(1, 3, "REMOVED");
     }
 }

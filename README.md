@@ -98,9 +98,10 @@ Guests identify themselves with the `X-Guest-Id` header (the `guestId` from crea
 | POST | `/api/parties/{joinCode}/guests` | `{nickname}` → 201 with `guestId`. 409 if the nickname is taken (case-insensitive) |
 | GET | `/api/search?q=&limit=` | q 2–100 chars, limit 1–10 (default 5). Cached 60 s, response says `cached` and `tookMs` |
 | POST | `/api/parties/{joinCode}/queue` | `X-Guest-Id`, `{spotifyTrackId}`. T2 fetches title/artist/duration. 409 for a duplicate. Adds the song to the Spotify playlist and plans a playlist sync |
-| GET | `/api/parties/{joinCode}/queue` | Ranked by score, then time added. Optional `X-Guest-Id` fills `myVote` |
-| PUT | `/api/parties/{joinCode}/queue/{itemId}/vote` | `X-Guest-Id`, `{value: 1, -1 or 0}`. Replaces the earlier vote; 0 clears. Returns the queue. Plans a playlist sync |
+| GET | `/api/parties/{joinCode}/queue` | Only QUEUED songs, ranked by score, then time added. Optional `X-Guest-Id` fills `myVote`. `nowPlaying` is the song that plays now from the party playlist, or null (it is not in `items`) |
+| PUT | `/api/parties/{joinCode}/queue/{itemId}/vote` | `X-Guest-Id`, `{value: 1, -1 or 0}`. Replaces the earlier vote; 0 clears. Returns the queue. Plans a playlist sync. 409 when the song plays now |
 | DELETE | `/api/parties/{joinCode}/queue/{itemId}` | `X-Host-Session` of the host who created the party. Sets the song to REMOVED, removes it from the Spotify playlist and returns the queue. 401 no or unknown session, 403 not the host, 404 unknown or already removed song, 409 the song plays now. A removed song can be added again |
+| GET | `/api/parties/{joinCode}/now-playing` | The song that plays now from the party playlist: `{spotifyTrackId, title, artist, album, durationMs, progressMs, isPlaying, queueItemId, addedByNickname}`. `queueItemId` and `addedByNickname` are null for a song that is not in the queue. 204 when nothing plays from the party playlist. No header needed |
 | GET | `/api/debug/traces?after=` | Hops of recent requests (read by the demo page) |
 | DELETE | `/api/debug/traces` | Clears the trace buffer |
 
@@ -112,6 +113,15 @@ Status codes: 400 invalid input or missing `X-Guest-Id`, 403 guest not in this p
 After a song is added or a vote changes, T2 puts the Spotify party playlist in queue order. Changes inside
 `partay.playlist.sync-delay-ms` (default 750 ms) share one sync. The song that plays now (when known) and
 the songs before it stay in place (risk 11). A Spotify failure is logged and never breaks the queue.
+
+### Now playing
+
+Every `partay.playback.poll-interval-ms` (default 3000 ms) T2 asks Spotify what the host plays
+(`GET /me/player/currently-playing`, scope `user-read-currently-playing`) for each party with a playlist. A song
+counts only when it plays from the party playlist (`spotify:playlist:{id}`). When the song changes, the queued
+song becomes PLAYING and the song that was PLAYING becomes PLAYED. The ranked queue lists only QUEUED songs.
+A party with no queue change and no playing song for `partay.playback.idle-stop-minutes` (default 360) is not
+polled until the next queue change. A host who logged in before this change must log in again (new scope).
 
 ## Tests
 
