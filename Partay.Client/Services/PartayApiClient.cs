@@ -8,7 +8,7 @@ namespace Partay.Client.Services;
 /// REST client for the App Server. Runs on the Blazor server, one per user circuit, so it can add the
 /// guest and host headers from that user's session.
 /// </summary>
-public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSessionService host)
+public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSessionService host, DemoPartyService demo)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -39,7 +39,57 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
     public Task<ApiResult<PlaylistInfo>> RetryPlaylistAsync(string joinCode) =>
         SendAsync<PlaylistInfo>(HttpMethod.Post, $"api/parties/{Uri.EscapeDataString(joinCode)}/playlist", null);
 
-    private async Task<ApiResult<T>> SendAsync<T>(HttpMethod method, string path, object? body)
+    public Task<ApiResult<GuestJoined>> JoinPartyAsync(string joinCode, JoinPartyRequest request) =>
+        demo.IsEnabled && string.Equals(joinCode, DemoPartyService.JoinCode, StringComparison.OrdinalIgnoreCase)
+            ? Task.FromResult(ApiResult<GuestJoined>.Ok(demo.Join(request)))
+            : SendAsync<GuestJoined>(HttpMethod.Post, $"api/parties/{Uri.EscapeDataString(joinCode)}/guests", request);
+
+    public Task<ApiResult<IReadOnlyList<TrackSearchResult>>> SearchTracksAsync(string joinCode, string query) =>
+        demo.IsSession(joinCode, guest.GuestId)
+            ? Task.FromResult(ApiResult<IReadOnlyList<TrackSearchResult>>.Ok(demo.Search(query)))
+            : SendAsync<IReadOnlyList<TrackSearchResult>>(HttpMethod.Get,
+                $"api/parties/{Uri.EscapeDataString(joinCode)}/tracks/search?q={Uri.EscapeDataString(query)}", null);
+
+    public Task<ApiResult<QueuedTrack>> AddTrackAsync(string joinCode, AddTrackRequest request) =>
+        demo.IsSession(joinCode, guest.GuestId)
+            ? Task.FromResult(demo.Add(request, guest.Nickname))
+            : SendAsync<QueuedTrack>(HttpMethod.Post, $"api/parties/{Uri.EscapeDataString(joinCode)}/queue", request);
+
+    public Task<ApiResult<QueueSnapshot>> GetQueueAsync(string joinCode) =>
+        demo.IsSession(joinCode, guest.GuestId)
+            ? Task.FromResult(ApiResult<QueueSnapshot>.Ok(demo.GetQueue()))
+            : SendAsync<QueueSnapshot>(HttpMethod.Get, $"api/parties/{Uri.EscapeDataString(joinCode)}/queue", null);
+
+    public Task<ApiResult<bool>> SetVoteAsync(string joinCode, string queueItemId, bool vote) =>
+        demo.IsSession(joinCode, guest.GuestId)
+            ? Task.FromResult(demo.SetVote(queueItemId, vote))
+            : SendForStatusAsync(vote ? HttpMethod.Put : HttpMethod.Delete,
+                $"api/parties/{Uri.EscapeDataString(joinCode)}/queue/{Uri.EscapeDataString(queueItemId)}/vote", null);
+
+    public Task<ApiResult<bool>> UpdateNicknameAsync(string joinCode, string guestId, string nickname) =>
+        demo.IsSession(joinCode, guest.GuestId) && guestId == guest.GuestId
+            ? Task.FromResult(ApiResult<bool>.Ok(true))
+            : SendForStatusAsync(HttpMethod.Patch,
+                $"api/parties/{Uri.EscapeDataString(joinCode)}/guests/{Uri.EscapeDataString(guestId)}",
+                new UpdateNicknameRequest(nickname));
+
+    public Task<ApiResult<bool>> LeavePartyAsync(string joinCode, string guestId)
+    {
+        if (demo.IsSession(joinCode, guest.GuestId) && guestId == guest.GuestId)
+        {
+            demo.Leave();
+            return Task.FromResult(ApiResult<bool>.Ok(true));
+        }
+
+        return SendForStatusAsync(HttpMethod.Delete,
+            $"api/parties/{Uri.EscapeDataString(joinCode)}/guests/{Uri.EscapeDataString(guestId)}", null);
+    }
+
+    private Task<ApiResult<bool>> SendForStatusAsync(HttpMethod method, string path, object? body) =>
+        SendAsync<bool>(method, path, body, _ => Task.FromResult(true));
+
+    private async Task<ApiResult<T>> SendAsync<T>(HttpMethod method, string path, object? body,
+        Func<HttpResponseMessage, Task<T?>>? readResponse = null)
     {
         using var request = new HttpRequestMessage(method, path);
         if (body is not null)
@@ -60,7 +110,9 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
             using var response = await http.SendAsync(request);
             if (response.IsSuccessStatusCode)
             {
-                var value = await response.Content.ReadFromJsonAsync<T>(Json);
+                var value = readResponse is null
+                    ? await response.Content.ReadFromJsonAsync<T>(Json)
+                    : await readResponse(response);
                 return value is null ? ApiResult<T>.Fail(response.StatusCode, "Empty answer from the App Server")
                     : ApiResult<T>.Ok(value);
             }
@@ -70,6 +122,14 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
         {
             return ApiResult<T>.Fail(HttpStatusCode.ServiceUnavailable,
                 "Partay can't reach its server right now. Try again in a moment.");
+        }
+        catch (JsonException)
+        {
+            return ApiResult<T>.Fail(HttpStatusCode.BadGateway, "The App Server returned an unexpected response.");
+        }
+        catch (NotSupportedException)
+        {
+            return ApiResult<T>.Fail(HttpStatusCode.BadGateway, "The App Server returned an unexpected response.");
         }
     }
 
@@ -116,3 +176,24 @@ public sealed record PartyCreated(long PartyId, string JoinCode, string Name, Gu
     string? PlaylistId, string? PlaylistUrl, PartyRules? Rules);
 
 public sealed record PlaylistInfo(string PlaylistId, string PlaylistUrl);
+
+public sealed record JoinPartyRequest(string Nickname, bool Anonymous);
+
+public sealed record GuestJoined(string GuestId, string Nickname, string PartyName, string JoinCode, string? Theme);
+
+public sealed record TrackSearchResult(string SpotifyTrackId, string Title, string Artist, string? AlbumArtUrl,
+    string? PreviewUrl, bool Explicit);
+
+public sealed record AddTrackRequest(string SpotifyTrackId);
+
+public sealed record QueuedTrack(string QueueItemId, string SpotifyTrackId, string Title, string Artist);
+
+public sealed record QueueSnapshot(PlayingTrack? NowPlaying, IReadOnlyList<QueueEntry>? UpNext);
+
+public sealed record PlayingTrack(string Title, string Artist, string? AlbumArtUrl, string? AddedBy,
+    long? PositionMs, long? DurationMs);
+
+public sealed record QueueEntry(string QueueItemId, string Title, string Artist, string? AlbumArtUrl,
+    string? AddedBy, int VoteCount, bool VotedByGuest);
+
+public sealed record UpdateNicknameRequest(string Nickname);
