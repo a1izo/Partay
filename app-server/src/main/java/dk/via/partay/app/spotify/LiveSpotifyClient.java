@@ -118,22 +118,42 @@ public class LiveSpotifyClient implements SpotifyClient {
         }
     }
 
+    static final int MIN_COVER_WIDTH = 160;
+
     private static TrackInfo toTrack(JsonNode t) {
         List<String> artists = new ArrayList<>();
         for (JsonNode a : t.path("artists")) {
             artists.add(a.path("name").asText());
         }
-        // Smallest album image: Spotify lists them widest first, but do not rely on the order.
-        String image = null;
-        int smallest = Integer.MAX_VALUE;
-        for (JsonNode img : t.path("album").path("images")) {
-            int width = img.path("width").asInt(Integer.MAX_VALUE - 1);
-            if (width < smallest) {
-                smallest = width;
-                image = img.path("url").asText(null);
+        return new TrackInfo(t.path("id").asText(), t.path("name").asText(), String.join(", ", artists),
+                t.path("album").path("name").asText(""), t.path("duration_ms").asInt(), coverUrl(t.path("album")));
+    }
+
+    /**
+     * The smallest album image that is still sharp on a phone (at least {@value #MIN_COVER_WIDTH} px wide, so the
+     * 300 px one of Spotify's 640/300/64), else the widest there is. Spotify lists them widest first, but the
+     * order is not relied on. Null when the album has no image.
+     */
+    static String coverUrl(JsonNode album) {
+        String sharp = null;
+        int sharpWidth = Integer.MAX_VALUE;
+        String widest = null;
+        int widestWidth = -1;
+        for (JsonNode img : album.path("images")) {
+            String url = img.path("url").asText(null);
+            int width = img.path("width").asInt(0);
+            if (url == null) {
+                continue;
+            }
+            if (width >= MIN_COVER_WIDTH && width < sharpWidth) {
+                sharp = url;
+                sharpWidth = width;
+            }
+            if (width > widestWidth) {
+                widest = url;
+                widestWidth = width;
             }
         }
-        return new TrackInfo(t.path("id").asText(), t.path("name").asText(), String.join(", ", artists),
-                t.path("album").path("name").asText(""), t.path("duration_ms").asInt(), image);
+        return sharp != null ? sharp : widest;
     }
 }
