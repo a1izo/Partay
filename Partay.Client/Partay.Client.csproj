@@ -13,4 +13,8 @@
         <RootNamespace>Partay.Client</RootNamespace>
     </PropertyGroup>
 
+    <ItemGroup>
+        <Compile Remove="Tests/**/*.cs" />
+    </ItemGroup>
+
 </Project>

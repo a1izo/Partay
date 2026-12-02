@@ -39,7 +39,84 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
     public Task<ApiResult<PlaylistInfo>> RetryPlaylistAsync(string joinCode) =>
         SendAsync<PlaylistInfo>(HttpMethod.Post, $"api/parties/{Uri.EscapeDataString(joinCode)}/playlist", null);
 
-    private async Task<ApiResult<T>> SendAsync<T>(HttpMethod method, string path, object? body)
+    /// <summary>
+    /// UC2: joins the party as a guest. The App Server does not send the party name with the join, so the
+    /// client reads it from GET /api/parties/{joinCode} afterwards. Anonymous joining is US9 (Sprint 4).
+    /// </summary>
+    public async Task<ApiResult<GuestJoined>> JoinPartyAsync(string joinCode, JoinPartyRequest request)
+    {
+        var code = Uri.EscapeDataString(joinCode);
+        var joined = await SendAsync<JoinPartyResponse>(HttpMethod.Post, $"api/parties/{code}/guests", request);
+        if (!joined.IsOk || joined.Value is null)
+        {
+            return ApiResult<GuestJoined>.Fail(joined.Status, joined.Error ?? "Couldn't join this party.");
+        }
+
+        var party = await SendAsync<PartyCreated>(HttpMethod.Get, $"api/parties/{code}", null);
+        var j = joined.Value;
+        return ApiResult<GuestJoined>.Ok(new GuestJoined(j.GuestId, j.Nickname, party.Value?.Name, j.JoinCode,
+            party.Value?.Rules?.Theme));
+    }
+
+    /// <summary>UC3: searches Spotify through the App Server (GET /api/search).</summary>
+    public async Task<ApiResult<IReadOnlyList<TrackSearchResult>>> SearchTracksAsync(string query)
+    {
+        var result = await SendAsync<SearchResponse>(HttpMethod.Get,
+            $"api/search?q={Uri.EscapeDataString(query)}", null);
+        if (!result.IsOk || result.Value is null)
+        {
+            return ApiResult<IReadOnlyList<TrackSearchResult>>.Fail(result.Status, result.Error ?? "Couldn't search Spotify right now.");
+        }
+
+        IReadOnlyList<TrackSearchResult> tracks = (result.Value.Tracks ?? [])
+            .Select(t => new TrackSearchResult(t.SpotifyTrackId, t.Title, t.Artist, t.ImageUrl))
+            .ToArray();
+        return ApiResult<IReadOnlyList<TrackSearchResult>>.Ok(tracks);
+    }
+
+    /// <summary>UC3: adds a song to the queue. The guest comes from the X-Guest-Id header.</summary>
+    public Task<ApiResult<QueuedTrack>> AddTrackAsync(string joinCode, AddTrackRequest request) =>
+        SendAsync<QueuedTrack>(HttpMethod.Post, $"api/parties/{Uri.EscapeDataString(joinCode)}/queue", request);
+
+    /// <summary>UC5: the ranked queue (QUEUED songs only) and the song that plays now.</summary>
+    public async Task<ApiResult<QueueSnapshot>> GetQueueAsync(string joinCode)
+    {
+        var result = await SendAsync<QueueResponse>(HttpMethod.Get,
+            $"api/parties/{Uri.EscapeDataString(joinCode)}/queue", null);
+        return ToSnapshot(result);
+    }
+
+    /// <summary>
+    /// UC4: likes a song or takes the like back (single toggle). The App Server takes value 1 or 0 and
+    /// answers with the new ranked queue.
+    /// </summary>
+    public async Task<ApiResult<QueueSnapshot>> SetVoteAsync(string joinCode, long queueItemId, bool vote)
+    {
+        var result = await SendAsync<QueueResponse>(HttpMethod.Put,
+            $"api/parties/{Uri.EscapeDataString(joinCode)}/queue/{queueItemId}/vote", new VoteRequest(vote ? 1 : 0));
+        return ToSnapshot(result);
+    }
+
+    private static ApiResult<QueueSnapshot> ToSnapshot(ApiResult<QueueResponse> result)
+    {
+        if (!result.IsOk || result.Value is null)
+        {
+            return ApiResult<QueueSnapshot>.Fail(result.Status, result.Error ?? "Couldn't load the queue.");
+        }
+
+        var q = result.Value;
+        var upNext = (q.Items ?? [])
+            .Select(e => new QueueEntry(e.ItemId, e.Title, e.Artist, null, e.AddedBy, e.Upvotes, e.MyVote > 0))
+            .ToArray();
+        var playing = q.NowPlaying is { } np
+            ? new PlayingTrack(np.Title ?? "", np.Artist ?? "", null, np.AddedByNickname, np.ProgressMs,
+                np.DurationMs, np.IsPlaying)
+            : null;
+        return ApiResult<QueueSnapshot>.Ok(new QueueSnapshot(playing, upNext, q.PartyName));
+    }
+
+    private async Task<ApiResult<T>> SendAsync<T>(HttpMethod method, string path, object? body,
+        Func<HttpResponseMessage, Task<T?>>? readResponse = null)
     {
         using var request = new HttpRequestMessage(method, path);
         if (body is not null)
@@ -60,7 +137,9 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
             using var response = await http.SendAsync(request);
             if (response.IsSuccessStatusCode)
             {
-                var value = await response.Content.ReadFromJsonAsync<T>(Json);
+                var value = readResponse is null
+                    ? await response.Content.ReadFromJsonAsync<T>(Json)
+                    : await readResponse(response);
                 return value is null ? ApiResult<T>.Fail(response.StatusCode, "Empty answer from the App Server")
                     : ApiResult<T>.Ok(value);
             }
@@ -70,6 +149,14 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
         {
             return ApiResult<T>.Fail(HttpStatusCode.ServiceUnavailable,
                 "Partay can't reach its server right now. Try again in a moment.");
+        }
+        catch (JsonException)
+        {
+            return ApiResult<T>.Fail(HttpStatusCode.BadGateway, "The App Server returned an unexpected response.");
+        }
+        catch (NotSupportedException)
+        {
+            return ApiResult<T>.Fail(HttpStatusCode.BadGateway, "The App Server returned an unexpected response.");
         }
     }
 
@@ -116,3 +203,41 @@ public sealed record PartyCreated(long PartyId, string JoinCode, string Name, Gu
     string? PlaylistId, string? PlaylistUrl, PartyRules? Rules);
 
 public sealed record PlaylistInfo(string PlaylistId, string PlaylistUrl);
+
+// Guest pages: requests and App Server responses (web/dto in app-server).
+public sealed record JoinPartyRequest(string Nickname);
+
+public sealed record JoinPartyResponse(string GuestId, string Nickname, string Role, long PartyId, string JoinCode);
+
+public sealed record SearchResponse(string? Query, bool Cached, long TookMs, IReadOnlyList<TrackResponse>? Tracks);
+
+public sealed record TrackResponse(string SpotifyTrackId, string Title, string Artist, string? Album, int DurationMs,
+    string? ImageUrl);
+
+public sealed record AddTrackRequest(string SpotifyTrackId);
+
+public sealed record QueuedTrack(long ItemId, string SpotifyTrackId, string Title, string Artist);
+
+public sealed record VoteRequest(int Value);
+
+public sealed record QueueResponse(string? JoinCode, string? PartyName, IReadOnlyList<QueueEntryResponse>? Items,
+    NowPlayingResponse? NowPlaying);
+
+public sealed record QueueEntryResponse(int Position, long ItemId, string SpotifyTrackId, string Title, string Artist,
+    string? Album, string? AddedBy, int Score, int Upvotes, int Downvotes, int MyVote, int DurationMs, string? Status);
+
+public sealed record NowPlayingResponse(string? SpotifyTrackId, string? Title, string? Artist, string? Album,
+    int DurationMs, long ProgressMs, bool IsPlaying, long? QueueItemId, string? AddedByNickname);
+
+// View models the guest pages render.
+public sealed record GuestJoined(string GuestId, string Nickname, string? PartyName, string JoinCode, string? Theme);
+
+public sealed record TrackSearchResult(string SpotifyTrackId, string Title, string Artist, string? AlbumArtUrl);
+
+public sealed record QueueSnapshot(PlayingTrack? NowPlaying, IReadOnlyList<QueueEntry> UpNext, string? PartyName);
+
+public sealed record PlayingTrack(string Title, string Artist, string? AlbumArtUrl, string? AddedBy,
+    long? PositionMs, long? DurationMs, bool IsPlaying);
+
+public sealed record QueueEntry(long QueueItemId, string Title, string Artist, string? AlbumArtUrl,
+    string? AddedBy, int VoteCount, bool VotedByGuest);

@@ -1,0 +1,294 @@
+.queue-page {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+}
+
+.queue-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.queue-header .title {
+    font-family: var(--sans);
+    font-size: 32px;
+    font-weight: 600;
+}
+
+.avatar {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--glass-border);
+    border-radius: 50%;
+    background: var(--glass-strong);
+    color: var(--ink);
+    font-family: var(--serif);
+    font-size: 21px;
+}
+
+.avatar-button {
+    cursor: pointer;
+}
+
+.now-playing {
+    padding: 16px;
+    margin-bottom: 20px;
+}
+
+.playing-label {
+    margin: 0 0 12px;
+    color: var(--mint);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.playing-details, .profile-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.album-art {
+    width: 50px;
+    height: 50px;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--glass-strong);
+}
+
+.playing-art {
+    width: 70px;
+    height: 70px;
+    flex-shrink: 0;
+}
+
+.album-art img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.track-info {
+    min-width: 0;
+}
+
+.track-title, .track-artist {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.track-title {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.track-artist {
+    color: var(--ink-muted);
+    font-size: 12px;
+    margin-top: 3px;
+}
+
+.progress-track {
+    height: 6px;
+    margin-top: 12px;
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: var(--glass-strong);
+}
+
+.progress-track span {
+    display: block;
+    height: 100%;
+    background: var(--butter);
+}
+
+.playback-times {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 7px;
+    color: var(--ink-muted);
+    font-size: 11px;
+}
+
+.empty-message {
+    margin: 0;
+}
+
+.section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.section-heading h2 {
+    margin: 0;
+    color: var(--ink-muted);
+}
+
+.refresh-button {
+    padding: 6px;
+    border: 0;
+    background: transparent;
+    color: var(--ink-muted);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.retry-button {
+    align-self: flex-start;
+    color: var(--ink);
+    text-decoration: underline;
+}
+
+.track-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.track-card {
+    display: grid;
+    grid-template-columns: 50px minmax(0, 1fr) 40px;
+    align-items: center;
+    gap: 12px;
+    padding: 9px;
+    border-radius: 18px;
+}
+
+.vote-button {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.vote-button svg {
+    width: 34px;
+    fill: var(--glass-strong);
+    stroke: var(--glass-border);
+}
+
+.vote-button span {
+    position: absolute;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.vote-button.voted {
+    color: var(--on-butter);
+}
+
+.vote-button.voted svg {
+    fill: var(--butter);
+    stroke: var(--butter);
+}
+
+.vote-button:disabled, .leave-button:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.queue-actions {
+    margin-top: auto;
+    padding-top: 24px;
+}
+
+.sheet-overlay {
+    position: fixed;
+    z-index: 10;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+}
+
+.sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    border: 0;
+    background: rgba(0, 0, 0, 0.65);
+    cursor: pointer;
+}
+
+.profile-sheet {
+    position: relative;
+    width: 100%;
+    max-width: 390px;
+    max-height: 90dvh;
+    overflow-y: auto;
+    padding: 12px 20px 24px;
+    border: 1px solid var(--glass-border);
+    border-radius: 32px 32px 0 0;
+    background: #1c1a29;
+}
+
+.sheet-handle {
+    width: 40px;
+    height: 4px;
+    margin: 0 auto 20px;
+    border-radius: var(--radius-pill);
+    background: var(--glass-border);
+}
+
+.profile-heading {
+    margin-bottom: 24px;
+}
+
+.profile-avatar {
+    width: 54px;
+    height: 54px;
+    font-size: 28px;
+}
+
+.profile-heading h2 {
+    margin: 0;
+    font-size: 26px;
+}
+
+.profile-heading p {
+    margin: 2px 0 0;
+}
+
+.close-button {
+    margin-left: auto;
+    border: 0;
+    background: transparent;
+    color: var(--ink-muted);
+    font-size: 26px;
+    cursor: pointer;
+}
+
+.privacy-note {
+    margin: 10px 0 18px;
+}
+
+.leave-button {
+    display: block;
+    width: 100%;
+    margin-top: 16px;
+    padding: 10px;
+    border: 0;
+    background: transparent;
+    color: #ff9a78;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
