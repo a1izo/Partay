@@ -59,7 +59,7 @@ handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.Created,
 added = await api.AddTrackAsync("AB1234", new AddTrackRequest("track-1"));
 Check(added.IsOk && added.Value?.ItemId == 42, "queue response");
 
-const string QueueJson = """{"joinCode":"AB1234","partyName":"Party","items":[{"position":1,"itemId":42,"spotifyTrackId":"track-2","title":"Next","artist":"Artist","album":"Album","addedBy":"Sam","score":3,"upvotes":3,"downvotes":0,"myVote":1,"durationMs":200000,"addedAt":"2026-12-02T10:00:00Z","status":"QUEUED"}],"nowPlaying":{"spotifyTrackId":"track-1","title":"Playing","artist":"Artist","album":"Album","durationMs":3000,"progressMs":1000,"isPlaying":true,"queueItemId":41,"addedByNickname":"Leo"}}""";
+const string QueueJson = """{"joinCode":"AB1234","partyName":"Party","items":[{"position":1,"itemId":42,"spotifyTrackId":"track-2","title":"Next","artist":"Artist","album":"Album","addedBy":"Sam","score":3,"upvotes":3,"downvotes":0,"myVote":1,"durationMs":200000,"addedAt":"2026-12-02T10:00:00Z","status":"QUEUED","albumArtUrl":"https://i.scdn.co/image/next"}],"nowPlaying":{"spotifyTrackId":"track-1","title":"Playing","artist":"Artist","album":"Album","durationMs":3000,"progressMs":1000,"isPlaying":true,"queueItemId":41,"addedByNickname":"Leo","albumArtUrl":"https://i.scdn.co/image/playing"}}""";
 handler.Respond = request =>
 {
     Check(request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/api/parties/AB%2FC/queue", "get queue route");
@@ -68,9 +68,11 @@ handler.Respond = request =>
 };
 var queue = await api.GetQueueAsync("AB/C");
 Check(queue.IsOk && queue.Value?.NowPlaying?.PositionMs == 1000 && queue.Value.NowPlaying.AddedBy == "Leo"
-      && queue.Value.NowPlaying.IsPlaying && queue.Value.PartyName == "Party", "now playing mapping");
+      && queue.Value.NowPlaying.IsPlaying && queue.Value.PartyName == "Party"
+      && queue.Value.NowPlaying.AlbumArtUrl == "https://i.scdn.co/image/playing", "now playing mapping");
 var entry = queue.Value!.UpNext.Single();
-Check(entry.QueueItemId == 42 && entry.VoteCount == 3 && entry.VotedByGuest, "queue entry mapping");
+Check(entry.QueueItemId == 42 && entry.VoteCount == 3 && entry.VotedByGuest
+      && entry.AlbumArtUrl == "https://i.scdn.co/image/next", "queue entry mapping");
 
 handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK, """{"joinCode":"AB1234","partyName":"Party","items":[],"nowPlaying":null}"""));
 queue = await api.GetQueueAsync("AB1234");
