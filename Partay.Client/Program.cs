@@ -12,6 +12,7 @@ var appServerUrl = builder.Configuration["AppServerUrl"] ?? "http://localhost:80
 // Scoped = one per user circuit. A singleton would share one guest or host between every phone.
 builder.Services.AddScoped<GuestSessionService>();
 builder.Services.AddScoped<HostSessionService>();
+builder.Services.AddScoped(_ => new DemoPartyService(builder.Environment.IsDevelopment()));
 builder.Services.AddHttpClient<PartayApiClient>(client =>
 {
     client.BaseAddress = new Uri(appServerUrl);

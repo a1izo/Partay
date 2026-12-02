@@ -1,6 +1,144 @@
 @page "/join"
+@inject PartayApiClient Api
+@inject GuestSessionService Guest
+@inject NavigationManager Nav
+@inject DemoPartyService Demo
 
-<h1>Join a party</h1>
-<p style="color: var(--text-muted); font-size: 0.9rem;">
-    Coming in Sprint 3.
-</p>
+<PageTitle>Join the party · Partay</PageTitle>
+
+<div class="guest-page join-page">
+    <div class="join-header">
+        <Wordmark />
+        <h1 class="title">Join the party</h1>
+        <p class="subtitle">Got a code? Type it in.</p>
+        @if (Demo.IsEnabled)
+        {
+            <p class="caption">For a local demo with sample songs, use code <strong>@DemoPartyService.JoinCode</strong>.</p>
+        }
+    </div>
+
+    @if (error is not null)
+    {
+        <div class="notice notice-error" role="alert">@error</div>
+    }
+
+    <div class="field">
+        <label class="sr-only" for="join-code">Party code</label>
+        <div class="code-inputs @(codeMissing ? "invalid" : "")">
+            @for (var i = 0; i < CodeLength; i++)
+            {
+                <span class="code-box" aria-hidden="true">@(i < code.Length ? code[i].ToString() : "")</span>
+            }
+            <input id="join-code" class="code-entry" maxlength="@CodeLength" autocomplete="off"
+                   autocapitalize="characters" spellcheck="false" disabled="@busy" aria-invalid="@codeMissing"
+                   aria-describedby="@(codeMissing ? "code-error" : null)"
+                   @bind:get="code" @bind:set="SetCode" @bind:event="oninput" @onkeydown="SubmitOnEnter" />
+        </div>
+        @if (codeMissing)
+        {
+            <p id="code-error" class="field-error">Enter the party code.</p>
+        }
+    </div>
+
+    <div class="field">
+        <label class="label" for="nickname">Your nickname</label>
+        <input id="nickname" class="input @(nicknameMissing ? "invalid" : "")" maxlength="@MaxNicknameLength"
+               placeholder="Pick a nickname" autocomplete="nickname" disabled="@busy" aria-invalid="@nicknameMissing"
+               aria-describedby="@(nicknameMissing ? "nickname-error" : null)"
+               @bind="nickname" @bind:event="oninput" @onkeydown="SubmitOnEnter" />
+        @if (nicknameMissing)
+        {
+            <p id="nickname-error" class="field-error">Pick a nickname.</p>
+        }
+    </div>
+
+    <div class="card anonymous-card">
+        <div>
+            <div class="rule-title">Stay anonymous</div>
+            <div class="caption">Other guests won't see your name. The host still will.</div>
+        </div>
+        <button type="button" role="switch" aria-checked="@(anonymous ? "true" : "false")"
+                aria-label="Stay anonymous" class="toggle @(anonymous ? "on" : "")" disabled="@busy"
+                @onclick="() => anonymous = !anonymous">
+            <span class="knob"></span>
+        </button>
+    </div>
+
+    <div class="actions">
+        <button class="btn btn-primary" disabled="@busy" @onclick="JoinParty">
+            @(busy ? "Joining…" : "Join the party")
+        </button>
+    </div>
+</div>
+
+@code {
+    private const int CodeLength = 6;
+    private const int MaxNicknameLength = 30;
+
+    [SupplyParameterFromQuery(Name = "code")]
+    public string? CodeFromQuery { get; set; }
+
+    private string code = "";
+    private string nickname = "";
+    private bool anonymous = true;
+    private bool busy;
+    private bool codeMissing;
+    private bool nicknameMissing;
+    private string? error;
+
+    protected override void OnInitialized()
+    {
+        SetCode(CodeFromQuery ?? "");
+    }
+
+    private void SetCode(string? value)
+    {
+        code = new string((value ?? "").Where(char.IsLetterOrDigit)
+            .Select(char.ToUpperInvariant).Take(CodeLength).ToArray());
+        codeMissing = false;
+    }
+
+    private async Task SubmitOnEnter(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await JoinParty();
+        }
+    }
+
+    private async Task JoinParty()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        error = null;
+        var trimmedNickname = nickname.Trim();
+        codeMissing = code.Length != CodeLength;
+        nicknameMissing = trimmedNickname.Length == 0;
+        if (codeMissing || nicknameMissing)
+        {
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var result = await Api.JoinPartyAsync(code, new JoinPartyRequest(trimmedNickname, anonymous));
+            if (!result.IsOk || result.Value is null)
+            {
+                error = result.Error ?? "Couldn't join this party.";
+                return;
+            }
+
+            var joined = result.Value;
+            Guest.SetSession(joined.JoinCode, joined.GuestId, joined.Nickname, joined.PartyName, anonymous);
+            Nav.NavigateTo("/search", replace: true);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

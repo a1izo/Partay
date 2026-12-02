@@ -1,6 +1,276 @@
 @page "/queue"
+@inject PartayApiClient Api
+@inject GuestSessionService Guest
+@inject NavigationManager Nav
 
-<h1>Queue</h1>
-<p style="color: var(--text-muted); font-size: 0.9rem;">
-    Coming in Sprint 3.
-</p>
+<PageTitle>Queue · Partay</PageTitle>
+
+<div class="queue-page" inert="@profileOpen">
+    <header class="queue-header">
+        <div>
+            <h1 class="title">@(Guest.PartyName ?? "The party")</h1>
+            <p class="subtitle">Vote for what plays next.</p>
+        </div>
+        <button type="button" class="avatar avatar-button" aria-label="Open your profile" @ref="profileButton" @onclick="OpenProfile">
+            @Initial(Guest.Nickname)
+        </button>
+    </header>
+
+    @if (error is not null)
+    {
+        <div class="notice notice-error" role="alert">@error</div>
+    }
+
+    @if (loading)
+    {
+        <p class="caption" role="status">Loading the queue…</p>
+    }
+    else if (snapshot is not null)
+    {
+        <section class="now-playing card" aria-labelledby="now-playing-heading">
+            <h2 id="now-playing-heading" class="playing-label"><span aria-hidden="true">▮▮▮</span> Now playing</h2>
+            @if (snapshot.NowPlaying is { } playing)
+            {
+                <div class="playing-details">
+                    <div class="album-art playing-art">
+                        @if (!string.IsNullOrWhiteSpace(playing.AlbumArtUrl))
+                        {
+                            <img src="@playing.AlbumArtUrl" alt="" />
+                        }
+                    </div>
+                    <div class="track-info">
+                        <div class="track-title">@playing.Title</div>
+                        <div class="track-artist">@playing.Artist@if (!string.IsNullOrWhiteSpace(playing.AddedBy)){<text>, added by @playing.AddedBy</text>}</div>
+                    </div>
+                </div>
+                @if (playing.DurationMs is > 0 && playing.PositionMs is not null)
+                {
+                    <div class="progress-track" role="progressbar" aria-label="Playback progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Progress(playing)">
+                        <span style="width: @(Progress(playing))%"></span>
+                    </div>
+                    <div class="playback-times"><span>@FormatTime(playing.PositionMs)</span><span>@FormatTime(playing.DurationMs)</span></div>
+                }
+            }
+            else
+            {
+                <p class="caption empty-message">Nothing is playing right now.</p>
+            }
+        </section>
+
+        <section aria-labelledby="up-next-heading">
+            <div class="section-heading">
+                <h2 id="up-next-heading" class="eyebrow">Up next</h2>
+                <button type="button" class="refresh-button" @onclick="LoadQueue">Refresh</button>
+            </div>
+            @if (snapshot.UpNext is not { Count: > 0 })
+            {
+                <p class="caption">The queue is empty. Add a song to get it started.</p>
+            }
+            else
+            {
+                <div class="track-list">
+                    @foreach (var track in snapshot.UpNext)
+                    {
+                        <div class="track-card card" @key="track.QueueItemId">
+                            <div class="album-art">
+                                @if (!string.IsNullOrWhiteSpace(track.AlbumArtUrl))
+                                {
+                                    <img src="@track.AlbumArtUrl" alt="" />
+                                }
+                            </div>
+                            <div class="track-info">
+                                <div class="track-title">@track.Title</div>
+                                <div class="track-artist">@track.Artist@if (!string.IsNullOrWhiteSpace(track.AddedBy)){<text>, added by @track.AddedBy</text>}</div>
+                            </div>
+                            <button type="button" class="vote-button @(track.VotedByGuest ? "voted" : "")"
+                                    aria-label="@(track.VotedByGuest ? "Remove vote for" : "Vote for") @track.Title"
+                                    aria-pressed="@track.VotedByGuest" disabled="@voting" @onclick="() => Vote(track)">
+                                <svg viewBox="0 0 32 30" aria-hidden="true"><path d="M16 28 3.8 16.3C-3.1 9.5 6.7-0.8 16 7.5 25.3-0.8 35.1 9.5 28.2 16.3Z" /></svg>
+                                <span>@track.VoteCount</span>
+                            </button>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+    }
+    else
+    {
+        <button type="button" class="refresh-button retry-button" @onclick="LoadQueue">Try again</button>
+    }
+
+    <div class="queue-actions"><a class="btn btn-primary" href="search">+ Add a song</a></div>
+</div>
+
+@if (profileOpen)
+{
+    <div class="sheet-overlay" @onkeydown="ProfileKeyDown">
+        <button type="button" class="sheet-backdrop" aria-hidden="true" tabindex="-1" disabled="@profileBusy" @onclick="CloseProfile"></button>
+        <section class="profile-sheet" role="dialog" aria-modal="true" aria-labelledby="profile-title">
+            <div class="sheet-handle" aria-hidden="true"></div>
+            <div class="profile-heading">
+                <span class="avatar profile-avatar" aria-hidden="true">@Initial(Guest.Nickname)</span>
+                <div><h2 id="profile-title">@Guest.Nickname</h2><p class="caption">At @(Guest.PartyName ?? "the party")</p></div>
+                <button type="button" class="close-button" aria-label="Close profile" disabled="@profileBusy" @onclick="CloseProfile">×</button>
+            </div>
+            @if (profileError is not null)
+            {
+                <div class="notice notice-error" role="alert">@profileError</div>
+            }
+            <form @onsubmit="SaveProfile" @onsubmit:preventDefault>
+                <label class="label" for="profile-nickname">Your nickname</label>
+                <input id="profile-nickname" class="input" maxlength="30" autocomplete="nickname" disabled="@profileBusy"
+                       @ref="nicknameInput" @bind="nickname" @bind:event="oninput" />
+                <p class="caption privacy-note">
+                    @(Guest.IsAnonymous ? "You're anonymous: other guests see ‘anonymous guest’; the host can see your name." : "Other guests can see your nickname.")
+                </p>
+                <button type="submit" class="btn btn-primary" disabled="@profileBusy">@(profileBusy ? "Please wait…" : "Save")</button>
+            </form>
+            <button type="button" class="leave-button" disabled="@profileBusy" @onclick="LeaveParty">Leave the party</button>
+        </section>
+    </div>
+}
+
+@code {
+    private QueueSnapshot? snapshot;
+    private bool loading;
+    private bool voting;
+    private bool profileOpen;
+    private bool profileBusy;
+    private bool focusProfile;
+    private bool focusProfileButton;
+    private ElementReference nicknameInput;
+    private ElementReference profileButton;
+    private string nickname = "";
+    private string? error;
+    private string? profileError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Guest.GuestId) || string.IsNullOrWhiteSpace(Guest.JoinCode))
+        {
+            Nav.NavigateTo("/join", replace: true);
+            return;
+        }
+        await LoadQueue();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusProfile)
+        {
+            focusProfile = false;
+            await nicknameInput.FocusAsync();
+        }
+        else if (focusProfileButton)
+        {
+            focusProfileButton = false;
+            await profileButton.FocusAsync();
+        }
+    }
+
+    private async Task LoadQueue()
+    {
+        if (loading || string.IsNullOrWhiteSpace(Guest.JoinCode)) return;
+        loading = true;
+        error = null;
+        try
+        {
+            var result = await Api.GetQueueAsync(Guest.JoinCode);
+            if (!result.IsOk || result.Value is null)
+            {
+                error = result.Error ?? "Couldn't load the queue.";
+                return;
+            }
+            if (result.Value.UpNext is null)
+            {
+                error = "The App Server returned an unexpected queue response.";
+                return;
+            }
+            snapshot = result.Value;
+        }
+        finally { loading = false; }
+    }
+
+    private async Task Vote(QueueEntry track)
+    {
+        if (voting || string.IsNullOrWhiteSpace(Guest.JoinCode)) return;
+        voting = true;
+        error = null;
+        try
+        {
+            var result = await Api.SetVoteAsync(Guest.JoinCode, track.QueueItemId, !track.VotedByGuest);
+            if (!result.IsOk) error = result.Error ?? "Couldn't update your vote.";
+            else await LoadQueue();
+        }
+        finally { voting = false; }
+    }
+
+    private void OpenProfile()
+    {
+        nickname = Guest.Nickname ?? "";
+        profileError = null;
+        profileOpen = true;
+        focusProfile = true;
+    }
+
+    private void CloseProfile()
+    {
+        if (!profileBusy)
+        {
+            profileOpen = false;
+            focusProfileButton = true;
+        }
+    }
+
+    private void ProfileKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") CloseProfile();
+    }
+
+    private async Task SaveProfile()
+    {
+        if (profileBusy || string.IsNullOrWhiteSpace(Guest.JoinCode) || string.IsNullOrWhiteSpace(Guest.GuestId)) return;
+        var trimmed = nickname.Trim();
+        if (trimmed.Length == 0)
+        {
+            profileError = "Pick a nickname.";
+            return;
+        }
+        profileBusy = true;
+        profileError = null;
+        try
+        {
+            var result = await Api.UpdateNicknameAsync(Guest.JoinCode, Guest.GuestId, trimmed);
+            if (!result.IsOk) { profileError = result.Error ?? "Couldn't save your nickname."; return; }
+            Guest.SetSession(Guest.JoinCode, Guest.GuestId, trimmed, Guest.PartyName, Guest.IsAnonymous);
+            profileOpen = false;
+            focusProfileButton = true;
+            await LoadQueue();
+        }
+        finally { profileBusy = false; }
+    }
+
+    private async Task LeaveParty()
+    {
+        if (profileBusy || string.IsNullOrWhiteSpace(Guest.JoinCode) || string.IsNullOrWhiteSpace(Guest.GuestId)) return;
+        profileBusy = true;
+        profileError = null;
+        try
+        {
+            var result = await Api.LeavePartyAsync(Guest.JoinCode, Guest.GuestId);
+            if (!result.IsOk) { profileError = result.Error ?? "Couldn't leave the party."; return; }
+            Guest.ClearSession();
+            Nav.NavigateTo("/join", replace: true);
+        }
+        finally { profileBusy = false; }
+    }
+
+    private static string Initial(string? value) => string.IsNullOrWhiteSpace(value) ? "?" : value.Trim()[0].ToString().ToUpperInvariant();
+    private static int Progress(PlayingTrack track) => (int)Math.Clamp(100d * (track.PositionMs ?? 0) / track.DurationMs!.Value, 0, 100);
+    private static string FormatTime(long? milliseconds)
+    {
+        var seconds = Math.Max(0, milliseconds ?? 0) / 1000;
+        return $"{seconds / 60}:{seconds % 60:00}";
+    }
+}
