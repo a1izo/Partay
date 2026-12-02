@@ -1,0 +1,134 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.JSInterop;
+using Partay.Client.Services;
+
+var guest = new GuestSessionService();
+var changes = 0;
+guest.OnSessionChanged += () => changes++;
+var handler = new TestHandler();
+var host = new HostSessionService(new ProtectedSessionStorage(new UnusedJsRuntime(), new EphemeralDataProtectionProvider()));
+var api = new PartayApiClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") }, guest, host);
+
+// The JSON below is what the App Server sends today (app-server web/dto records).
+handler.Respond = async request =>
+{
+    if (request.Method == HttpMethod.Post)
+    {
+        Check(request.RequestUri!.AbsolutePath == "/api/parties/AB%2FC/guests", "join route");
+        using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+        Check(body.RootElement.GetProperty("nickname").GetString() == "Sam", "join nickname");
+        return Json(HttpStatusCode.Created, """{"guestId":"guest-1","nickname":"Sam","role":"GUEST","partyId":7,"joinCode":"AB1234"}""");
+    }
+    Check(request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/api/parties/AB%2FC", "party route after join");
+    return Json(HttpStatusCode.OK, """{"partyId":7,"joinCode":"AB1234","name":"Party","createdAt":"2026-12-02T10:00:00Z","host":null,"playlistId":null,"playlistUrl":null,"rules":{"theme":"RAVE","explicitFilter":false,"songLimitPerGuest":3,"queueLocked":false}}""");
+};
+var joined = await api.JoinPartyAsync("AB/C", new JoinPartyRequest("Sam"));
+Check(joined.IsOk && joined.Value?.GuestId == "guest-1" && joined.Value.PartyName == "Party" && joined.Value.Theme == "RAVE", "join response");
+guest.SetSession(joined.Value!.JoinCode, joined.Value.GuestId, joined.Value.Nickname, joined.Value.PartyName, false);
+Check(guest.PartyName == "Party" && !guest.IsAnonymous && changes == 1, "guest session set");
+
+handler.Respond = request => Task.FromResult(Json(HttpStatusCode.NotFound, """{"detail":"Party not found"}"""));
+var notJoined = await api.JoinPartyAsync("ZZZZZZ", new JoinPartyRequest("Sam"));
+Check(!notJoined.IsOk && notJoined.Error == "Party not found", "join error");
+
+handler.Respond = request =>
+{
+    Check(request.Method == HttpMethod.Get && request.RequestUri!.PathAndQuery == "/api/search?q=A%26B%20song", "search route and encoding");
+    Check(request.Headers.GetValues("X-Guest-Id").Single() == "guest-1", "guest header");
+    return Task.FromResult(Json(HttpStatusCode.OK, """{"query":"A&B song","cached":false,"tookMs":12,"tracks":[{"spotifyTrackId":"track-1","title":"Song","artist":"Artist","album":"Album","durationMs":200000,"imageUrl":"https://i.scdn.co/image/x"}]}"""));
+};
+var search = await api.SearchTracksAsync("A&B song");
+Check(search.IsOk && search.Value?.Single().Title == "Song" && search.Value.Single().AlbumArtUrl == "https://i.scdn.co/image/x", "search response");
+
+handler.Respond = async request =>
+{
+    Check(request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/parties/AB1234/queue", "queue route");
+    using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+    Check(body.RootElement.GetProperty("spotifyTrackId").GetString() == "track-1", "queue body");
+    return Json(HttpStatusCode.Conflict, """{"detail":"Queue is locked"}""");
+};
+var added = await api.AddTrackAsync("AB1234", new AddTrackRequest("track-1"));
+Check(!added.IsOk && added.Status == HttpStatusCode.Conflict && added.Error == "Queue is locked", "queue error");
+
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.Created,
+    """{"itemId":42,"spotifyTrackId":"track-1","title":"Song","artist":"Artist","album":"Album","durationMs":200000,"addedBy":"Sam","addedAt":"2026-12-02T10:00:00Z"}"""));
+added = await api.AddTrackAsync("AB1234", new AddTrackRequest("track-1"));
+Check(added.IsOk && added.Value?.ItemId == 42, "queue response");
+
+const string QueueJson = """{"joinCode":"AB1234","partyName":"Party","items":[{"position":1,"itemId":42,"spotifyTrackId":"track-2","title":"Next","artist":"Artist","album":"Album","addedBy":"Sam","score":3,"upvotes":3,"downvotes":0,"myVote":1,"durationMs":200000,"addedAt":"2026-12-02T10:00:00Z","status":"QUEUED"}],"nowPlaying":{"spotifyTrackId":"track-1","title":"Playing","artist":"Artist","album":"Album","durationMs":3000,"progressMs":1000,"isPlaying":true,"queueItemId":41,"addedByNickname":"Leo"}}""";
+handler.Respond = request =>
+{
+    Check(request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/api/parties/AB%2FC/queue", "get queue route");
+    Check(request.Headers.GetValues("X-Guest-Id").Single() == "guest-1", "get queue guest header");
+    return Task.FromResult(Json(HttpStatusCode.OK, QueueJson));
+};
+var queue = await api.GetQueueAsync("AB/C");
+Check(queue.IsOk && queue.Value?.NowPlaying?.PositionMs == 1000 && queue.Value.NowPlaying.AddedBy == "Leo"
+      && queue.Value.NowPlaying.IsPlaying && queue.Value.PartyName == "Party", "now playing mapping");
+var entry = queue.Value!.UpNext.Single();
+Check(entry.QueueItemId == 42 && entry.VoteCount == 3 && entry.VotedByGuest, "queue entry mapping");
+
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK, """{"joinCode":"AB1234","partyName":"Party","items":[],"nowPlaying":null}"""));
+queue = await api.GetQueueAsync("AB1234");
+Check(queue.IsOk && queue.Value!.UpNext.Count == 0 && queue.Value.NowPlaying is null, "empty queue");
+
+handler.Respond = async request =>
+{
+    Check(request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath == "/api/parties/AB1234/queue/42/vote", "vote route");
+    using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+    Check(body.RootElement.GetProperty("value").GetInt32() == 1, "like sends value 1");
+    return Json(HttpStatusCode.OK, QueueJson);
+};
+var vote = await api.SetVoteAsync("AB1234", 42, true);
+Check(vote.IsOk && vote.Value!.UpNext.Single().VotedByGuest, "vote returns the new queue");
+
+handler.Respond = async request =>
+{
+    using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+    Check(request.Method == HttpMethod.Put && body.RootElement.GetProperty("value").GetInt32() == 0, "unlike sends value 0");
+    return Json(HttpStatusCode.Conflict, """{"detail":"This song is already playing"}""");
+};
+vote = await api.SetVoteAsync("AB1234", 41, false);
+Check(!vote.IsOk && vote.Error == "This song is already playing", "vote error");
+
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK, "not json"));
+queue = await api.GetQueueAsync("AB1234");
+Check(!queue.IsOk && queue.Error == "The App Server returned an unexpected response.", "invalid queue response");
+
+guest.ClearSession();
+Check(guest.GuestId is null && guest.JoinCode is null && guest.Nickname is null && guest.PartyName is null
+      && !guest.IsAnonymous && changes == 2, "guest session clear");
+
+Console.WriteLine("Guest API and session smoke tests passed.");
+
+static HttpResponseMessage Json(HttpStatusCode status, string body) => new(status)
+{
+    Content = new StringContent(body, Encoding.UTF8, "application/json")
+};
+
+static void Check(bool condition, string description)
+{
+    if (!condition)
+    {
+        throw new InvalidOperationException($"Failed: {description}");
+    }
+}
+
+sealed class TestHandler : HttpMessageHandler
+{
+    public Func<HttpRequestMessage, Task<HttpResponseMessage>> Respond { get; set; } = null!;
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        Respond(request);
+}
+
+sealed class UnusedJsRuntime : IJSRuntime
+{
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => throw new NotSupportedException();
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+        throw new NotSupportedException();
+}

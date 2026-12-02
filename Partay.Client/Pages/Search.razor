@@ -1,6 +1,177 @@
 @page "/search"
+@inject PartayApiClient Api
+@inject GuestSessionService Guest
+@inject NavigationManager Nav
 
-<h1>Search and add</h1>
-<p style="color: var(--text-muted); font-size: 0.9rem;">
-    Coming in Sprint 3.
-</p>
+<PageTitle>Add a song · Partay</PageTitle>
+
+<div class="guest-page search-page">
+    <h1 class="title">Add a song</h1>
+    <p class="subtitle">Search Spotify and add it to the queue.</p>
+
+    @if (error is not null)
+    {
+        <div class="notice notice-error" role="alert">@error</div>
+    }
+    @if (addedMessage is not null)
+    {
+        <div class="notice notice-warn" role="status">@addedMessage</div>
+    }
+
+    <div class="field search-field">
+        <label class="sr-only" for="song-search">Search Spotify</label>
+        <input id="song-search" class="input" placeholder="Song, artist or album" autocomplete="off"
+               disabled="@busy" @bind="query" @bind:event="oninput" @onkeydown="SearchOnEnter" />
+        <button type="button" class="btn btn-glass btn-small" disabled="@busy" @onclick="SearchTracks">Search</button>
+    </div>
+
+    <div class="search-meta" aria-live="polite">
+        @if (busy)
+        {
+            <span>Searching…</span>
+        }
+        else if (hasSearched)
+        {
+            <span>@results.Count result@(results.Count == 1 ? "" : "s") found</span>
+        }
+        else
+        {
+            <span>Type a song, artist or album</span>
+        }
+        @if (!string.IsNullOrWhiteSpace(Guest.PartyName))
+        {
+            <span>@Guest.PartyName</span>
+        }
+    </div>
+
+    <div class="track-list">
+        @if (!busy && hasSearched && results.Count == 0)
+        {
+            <div class="empty-state card">
+                <div class="empty-title">No songs found</div>
+                <div class="caption">Try a different title or artist.</div>
+            </div>
+        }
+
+        @foreach (var track in results)
+        {
+            <div class="track-card card">
+                <div class="album-art">
+                    @if (!string.IsNullOrWhiteSpace(track.AlbumArtUrl))
+                    {
+                        <img src="@track.AlbumArtUrl" alt="" />
+                    }
+                </div>
+                <div class="track-info">
+                    <div class="track-title">@track.Title</div>
+                    <div class="track-artist">@track.Artist</div>
+                </div>
+                <button type="button" class="add-button" aria-label="Add @track.Title by @track.Artist"
+                        disabled="@addingIds.Contains(track.SpotifyTrackId)" @onclick="() => AddTrack(track)">
+                    @(addingIds.Contains(track.SpotifyTrackId) ? "…" : "Add")
+                </button>
+            </div>
+        }
+    </div>
+
+    <div class="actions">
+        <a class="back-link" href="queue">Back to the queue</a>
+    </div>
+</div>
+
+@code {
+    private string query = "";
+    private bool busy;
+    private bool hasSearched;
+    private string? error;
+    private string? addedMessage;
+    private IReadOnlyList<TrackSearchResult> results = [];
+    private readonly HashSet<string> addingIds = [];
+
+    protected override void OnInitialized()
+    {
+        if (string.IsNullOrWhiteSpace(Guest.GuestId) || string.IsNullOrWhiteSpace(Guest.JoinCode))
+        {
+            Nav.NavigateTo("/join", replace: true);
+        }
+    }
+
+    private async Task SearchOnEnter(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await SearchTracks();
+        }
+    }
+
+    private async Task SearchTracks()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        var trimmed = query.Trim();
+        if (trimmed.Length < 2 || string.IsNullOrWhiteSpace(Guest.JoinCode))
+        {
+            results = [];
+            hasSearched = false;
+            error = trimmed.Length < 2 ? "Enter at least two characters to search." : null;
+            addedMessage = null;
+            return;
+        }
+
+        busy = true;
+        error = null;
+        addedMessage = null;
+        try
+        {
+            var result = await Api.SearchTracksAsync(trimmed);
+            if (!result.IsOk || result.Value is null)
+            {
+                results = [];
+                hasSearched = false;
+                error = result.Error ?? "Couldn't search Spotify right now.";
+                return;
+            }
+
+            results = result.Value;
+            hasSearched = true;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task AddTrack(TrackSearchResult track)
+    {
+        if (string.IsNullOrWhiteSpace(Guest.JoinCode))
+        {
+            Nav.NavigateTo("/join", replace: true);
+            return;
+        }
+        if (!addingIds.Add(track.SpotifyTrackId))
+        {
+            return;
+        }
+
+        error = null;
+        addedMessage = null;
+        try
+        {
+            var result = await Api.AddTrackAsync(Guest.JoinCode, new AddTrackRequest(track.SpotifyTrackId));
+            if (!result.IsOk)
+            {
+                error = result.Error ?? "Couldn't add this song.";
+                return;
+            }
+
+            addedMessage = $"{track.Title} was added to the queue.";
+        }
+        finally
+        {
+            addingIds.Remove(track.SpotifyTrackId);
+        }
+    }
+}

@@ -72,11 +72,10 @@ h1:focus {
 }
 
 .wordmark {
-    font-family: "Shrikhand", var(--serif);
-    color: var(--butter);
-    font-size: 76px;
-    line-height: 1;
-    letter-spacing: -0.01em;
+    display: block;
+    width: 190px;
+    max-width: 100%;
+    height: auto;
     margin: 0;
 }
 
