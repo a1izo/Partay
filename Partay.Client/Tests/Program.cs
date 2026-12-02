@@ -11,30 +11,38 @@ var changes = 0;
 guest.OnSessionChanged += () => changes++;
 var handler = new TestHandler();
 var host = new HostSessionService(new ProtectedSessionStorage(new UnusedJsRuntime(), new EphemeralDataProtectionProvider()));
-var api = new PartayApiClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") }, guest, host,
-    new DemoPartyService(false));
+var api = new PartayApiClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") }, guest, host);
 
+// The JSON below is what the App Server sends today (app-server web/dto records).
 handler.Respond = async request =>
 {
-    Check(request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/parties/AB%2FC/guests", "join route");
-    using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
-    Check(body.RootElement.GetProperty("nickname").GetString() == "Sam", "join nickname");
-    Check(body.RootElement.GetProperty("anonymous").GetBoolean(), "join anonymous flag");
-    return Json(HttpStatusCode.OK, """{"guestId":"guest-1","nickname":"Sam","partyName":"Party","joinCode":"AB1234","theme":null}""");
+    if (request.Method == HttpMethod.Post)
+    {
+        Check(request.RequestUri!.AbsolutePath == "/api/parties/AB%2FC/guests", "join route");
+        using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+        Check(body.RootElement.GetProperty("nickname").GetString() == "Sam", "join nickname");
+        return Json(HttpStatusCode.Created, """{"guestId":"guest-1","nickname":"Sam","role":"GUEST","partyId":7,"joinCode":"AB1234"}""");
+    }
+    Check(request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/api/parties/AB%2FC", "party route after join");
+    return Json(HttpStatusCode.OK, """{"partyId":7,"joinCode":"AB1234","name":"Party","createdAt":"2026-12-02T10:00:00Z","host":null,"playlistId":null,"playlistUrl":null,"rules":{"theme":"RAVE","explicitFilter":false,"songLimitPerGuest":3,"queueLocked":false}}""");
 };
-var joined = await api.JoinPartyAsync("AB/C", new JoinPartyRequest("Sam", true));
-Check(joined.IsOk && joined.Value?.GuestId == "guest-1", "join response");
-guest.SetSession(joined.Value!.JoinCode, joined.Value.GuestId, joined.Value.Nickname, joined.Value.PartyName, true);
-Check(guest.PartyName == "Party" && guest.IsAnonymous && changes == 1, "guest session set");
+var joined = await api.JoinPartyAsync("AB/C", new JoinPartyRequest("Sam"));
+Check(joined.IsOk && joined.Value?.GuestId == "guest-1" && joined.Value.PartyName == "Party" && joined.Value.Theme == "RAVE", "join response");
+guest.SetSession(joined.Value!.JoinCode, joined.Value.GuestId, joined.Value.Nickname, joined.Value.PartyName, false);
+Check(guest.PartyName == "Party" && !guest.IsAnonymous && changes == 1, "guest session set");
+
+handler.Respond = request => Task.FromResult(Json(HttpStatusCode.NotFound, """{"detail":"Party not found"}"""));
+var notJoined = await api.JoinPartyAsync("ZZZZZZ", new JoinPartyRequest("Sam"));
+Check(!notJoined.IsOk && notJoined.Error == "Party not found", "join error");
 
 handler.Respond = request =>
 {
-    Check(request.Method == HttpMethod.Get && request.RequestUri!.PathAndQuery == "/api/parties/AB1234/tracks/search?q=A%26B%20song", "search route and encoding");
+    Check(request.Method == HttpMethod.Get && request.RequestUri!.PathAndQuery == "/api/search?q=A%26B%20song", "search route and encoding");
     Check(request.Headers.GetValues("X-Guest-Id").Single() == "guest-1", "guest header");
-    return Task.FromResult(Json(HttpStatusCode.OK, """[{"spotifyTrackId":"track-1","title":"Song","artist":"Artist","albumArtUrl":null,"previewUrl":null,"explicit":false}]"""));
+    return Task.FromResult(Json(HttpStatusCode.OK, """{"query":"A&B song","cached":false,"tookMs":12,"tracks":[{"spotifyTrackId":"track-1","title":"Song","artist":"Artist","album":"Album","durationMs":200000,"imageUrl":"https://i.scdn.co/image/x"}]}"""));
 };
-var search = await api.SearchTracksAsync("AB1234", "A&B song");
-Check(search.IsOk && search.Value?.Single().Title == "Song", "search response");
+var search = await api.SearchTracksAsync("A&B song");
+Check(search.IsOk && search.Value?.Single().Title == "Song" && search.Value.Single().AlbumArtUrl == "https://i.scdn.co/image/x", "search response");
 
 handler.Respond = async request =>
 {
@@ -46,48 +54,46 @@ handler.Respond = async request =>
 var added = await api.AddTrackAsync("AB1234", new AddTrackRequest("track-1"));
 Check(!added.IsOk && added.Status == HttpStatusCode.Conflict && added.Error == "Queue is locked", "queue error");
 
-handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK,
-    """{"queueItemId":"item-1","spotifyTrackId":"track-1","title":"Song","artist":"Artist"}"""));
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.Created,
+    """{"itemId":42,"spotifyTrackId":"track-1","title":"Song","artist":"Artist","album":"Album","durationMs":200000,"addedBy":"Sam","addedAt":"2026-12-02T10:00:00Z"}"""));
 added = await api.AddTrackAsync("AB1234", new AddTrackRequest("track-1"));
-Check(added.IsOk && added.Value?.QueueItemId == "item-1", "queue response");
+Check(added.IsOk && added.Value?.ItemId == 42, "queue response");
 
+const string QueueJson = """{"joinCode":"AB1234","partyName":"Party","items":[{"position":1,"itemId":42,"spotifyTrackId":"track-2","title":"Next","artist":"Artist","album":"Album","addedBy":"Sam","score":3,"upvotes":3,"downvotes":0,"myVote":1,"durationMs":200000,"addedAt":"2026-12-02T10:00:00Z","status":"QUEUED"}],"nowPlaying":{"spotifyTrackId":"track-1","title":"Playing","artist":"Artist","album":"Album","durationMs":3000,"progressMs":1000,"isPlaying":true,"queueItemId":41,"addedByNickname":"Leo"}}""";
 handler.Respond = request =>
 {
     Check(request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/api/parties/AB%2FC/queue", "get queue route");
     Check(request.Headers.GetValues("X-Guest-Id").Single() == "guest-1", "get queue guest header");
-    return Task.FromResult(Json(HttpStatusCode.OK, """{"nowPlaying":{"title":"Playing","artist":"Artist","albumArtUrl":null,"addedBy":"Sam","positionMs":1000,"durationMs":3000},"upNext":[{"queueItemId":"item-1","title":"Next","artist":"Artist","albumArtUrl":null,"addedBy":"Sam","voteCount":3,"votedByGuest":true}]}"""));
+    return Task.FromResult(Json(HttpStatusCode.OK, QueueJson));
 };
 var queue = await api.GetQueueAsync("AB/C");
-Check(queue.IsOk && queue.Value?.NowPlaying?.PositionMs == 1000 && queue.Value.UpNext?.Single().VotedByGuest == true, "queue snapshot");
+Check(queue.IsOk && queue.Value?.NowPlaying?.PositionMs == 1000 && queue.Value.NowPlaying.AddedBy == "Leo"
+      && queue.Value.NowPlaying.IsPlaying && queue.Value.PartyName == "Party", "now playing mapping");
+var entry = queue.Value!.UpNext.Single();
+Check(entry.QueueItemId == 42 && entry.VoteCount == 3 && entry.VotedByGuest, "queue entry mapping");
 
-handler.Respond = request =>
-{
-    Check(request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath == "/api/parties/AB1234/queue/item%2F1/vote", "vote route");
-    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
-};
-Check((await api.SetVoteAsync("AB1234", "item/1", true)).IsOk, "vote no-content response");
-handler.Respond = request =>
-{
-    Check(request.Method == HttpMethod.Delete && request.RequestUri!.AbsolutePath == "/api/parties/AB1234/queue/item-1/vote", "remove vote route");
-    return Task.FromResult(Json(HttpStatusCode.Conflict, """{"detail":"Voting is closed"}"""));
-};
-var vote = await api.SetVoteAsync("AB1234", "item-1", false);
-Check(!vote.IsOk && vote.Error == "Voting is closed", "vote error");
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK, """{"joinCode":"AB1234","partyName":"Party","items":[],"nowPlaying":null}"""));
+queue = await api.GetQueueAsync("AB1234");
+Check(queue.IsOk && queue.Value!.UpNext.Count == 0 && queue.Value.NowPlaying is null, "empty queue");
 
 handler.Respond = async request =>
 {
-    Check(request.Method == HttpMethod.Patch && request.RequestUri!.AbsolutePath == "/api/parties/AB1234/guests/guest%2F1", "nickname route");
+    Check(request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath == "/api/parties/AB1234/queue/42/vote", "vote route");
     using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
-    Check(body.RootElement.GetProperty("nickname").GetString() == "Leo", "nickname body");
-    return new HttpResponseMessage(HttpStatusCode.NoContent);
+    Check(body.RootElement.GetProperty("value").GetInt32() == 1, "like sends value 1");
+    return Json(HttpStatusCode.OK, QueueJson);
 };
-Check((await api.UpdateNicknameAsync("AB1234", "guest/1", "Leo")).IsOk, "nickname no-content response");
-handler.Respond = request =>
+var vote = await api.SetVoteAsync("AB1234", 42, true);
+Check(vote.IsOk && vote.Value!.UpNext.Single().VotedByGuest, "vote returns the new queue");
+
+handler.Respond = async request =>
 {
-    Check(request.Method == HttpMethod.Delete && request.RequestUri!.AbsolutePath == "/api/parties/AB1234/guests/guest-1", "leave route");
-    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+    using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+    Check(request.Method == HttpMethod.Put && body.RootElement.GetProperty("value").GetInt32() == 0, "unlike sends value 0");
+    return Json(HttpStatusCode.Conflict, """{"detail":"This song is already playing"}""");
 };
-Check((await api.LeavePartyAsync("AB1234", "guest-1")).IsOk, "leave no-content response");
+vote = await api.SetVoteAsync("AB1234", 41, false);
+Check(!vote.IsOk && vote.Error == "This song is already playing", "vote error");
 
 handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK, "not json"));
 queue = await api.GetQueueAsync("AB1234");
@@ -97,44 +103,6 @@ guest.ClearSession();
 Check(guest.GuestId is null && guest.JoinCode is null && guest.Nickname is null && guest.PartyName is null
       && !guest.IsAnonymous && changes == 2, "guest session clear");
 
-handler.Respond = request =>
-{
-    Check(request.RequestUri!.AbsolutePath == "/api/parties/DEMO01/guests", "disabled demo forwards to server");
-    return Task.FromResult(Json(HttpStatusCode.NotFound, """{"detail":"Party not found"}"""));
-};
-Check(!(await api.JoinPartyAsync("DEMO01", new JoinPartyRequest("Sam", true))).IsOk, "demo disabled outside development");
-
-var demo = new DemoPartyService(true);
-var demoGuest = new GuestSessionService();
-var demoHandler = new TestHandler { Respond = _ => throw new InvalidOperationException("Demo must not call the server") };
-var demoHttp = new HttpClient(demoHandler) { BaseAddress = new Uri("http://localhost/") };
-var demoApi = new PartayApiClient(demoHttp, demoGuest, host, demo);
-var demoJoined = await demoApi.JoinPartyAsync("demo01", new JoinPartyRequest("Sam", true));
-Check(demoJoined.IsOk && demoJoined.Value?.JoinCode == DemoPartyService.JoinCode, "demo join");
-demoGuest.SetSession(demoJoined.Value!.JoinCode, demoJoined.Value.GuestId, demoJoined.Value.Nickname,
-    demoJoined.Value.PartyName, true);
-var demoSearch = await demoApi.SearchTracksAsync(DemoPartyService.JoinCode, "a");
-Check(demoSearch.IsOk && demoSearch.Value is { Count: > 0 }, "demo search");
-Check((await demoApi.SearchTracksAsync(DemoPartyService.JoinCode, "no-such-track")).Value?.Count == 0, "demo empty search");
-var demoTrack = demoSearch.Value![0];
-var demoAdded = await demoApi.AddTrackAsync(DemoPartyService.JoinCode, new AddTrackRequest(demoTrack.SpotifyTrackId));
-Check(demoAdded.IsOk, "demo add");
-Check(!(await demoApi.AddTrackAsync(DemoPartyService.JoinCode, new AddTrackRequest("unknown"))).IsOk, "demo unknown track");
-var demoQueue = await demoApi.GetQueueAsync(DemoPartyService.JoinCode);
-Check(demoQueue.IsOk && demoQueue.Value?.NowPlaying is not null &&
-      demoQueue.Value.UpNext!.Any(track => track.QueueItemId == demoAdded.Value!.QueueItemId), "demo queue contains added track");
-var demoItem = demoQueue.Value!.UpNext!.First(track => track.QueueItemId == demoAdded.Value!.QueueItemId);
-Check((await demoApi.SetVoteAsync(DemoPartyService.JoinCode, demoItem.QueueItemId, true)).IsOk, "demo vote");
-Check((await demoApi.SetVoteAsync(DemoPartyService.JoinCode, demoItem.QueueItemId, true)).IsOk, "demo repeated vote");
-var votedItem = (await demoApi.GetQueueAsync(DemoPartyService.JoinCode)).Value!.UpNext!.First(track => track.QueueItemId == demoItem.QueueItemId);
-Check(votedItem.VotedByGuest && votedItem.VoteCount == demoItem.VoteCount + 1, "demo vote is idempotent");
-Check((await demoApi.SetVoteAsync(DemoPartyService.JoinCode, demoItem.QueueItemId, false)).IsOk, "demo unvote");
-Check(!(await demoApi.SetVoteAsync(DemoPartyService.JoinCode, "unknown", true)).IsOk, "demo unknown vote");
-Check((await demoApi.UpdateNicknameAsync(DemoPartyService.JoinCode, demoGuest.GuestId!, "Leo")).IsOk, "demo nickname");
-Check(!new DemoPartyService(true).IsSession(DemoPartyService.JoinCode, demoGuest.GuestId), "demo sessions are isolated");
-Check(!demo.IsSession(DemoPartyService.JoinCode, "other-guest"), "demo checks guest identity");
-Check((await demoApi.LeavePartyAsync(DemoPartyService.JoinCode, demoGuest.GuestId!)).IsOk &&
-      !demo.IsSession(DemoPartyService.JoinCode, demoGuest.GuestId), "demo leave");
 Console.WriteLine("Guest API and session smoke tests passed.");
 
 static HttpResponseMessage Json(HttpStatusCode status, string body) => new(status)

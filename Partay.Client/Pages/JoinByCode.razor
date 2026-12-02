@@ -2,7 +2,6 @@
 @inject PartayApiClient Api
 @inject GuestSessionService Guest
 @inject NavigationManager Nav
-@inject DemoPartyService Demo
 
 <PageTitle>Join the party · Partay</PageTitle>
 
@@ -11,10 +10,6 @@
         <Wordmark />
         <h1 class="title">Join the party</h1>
         <p class="subtitle">Got a code? Type it in.</p>
-        @if (Demo.IsEnabled)
-        {
-            <p class="caption">For a local demo with sample songs, use code <strong>@DemoPartyService.JoinCode</strong>.</p>
-        }
     </div>
 
     @if (error is not null)
@@ -52,6 +47,8 @@
         }
     </div>
 
+    @if (AnonymousJoinSupported)
+    {
     <div class="card anonymous-card">
         <div>
             <div class="rule-title">Stay anonymous</div>
@@ -63,6 +60,7 @@
             <span class="knob"></span>
         </button>
     </div>
+    }
 
     <div class="actions">
         <button class="btn btn-primary" disabled="@busy" @onclick="JoinParty">
@@ -74,13 +72,15 @@
 @code {
     private const int CodeLength = 6;
     private const int MaxNicknameLength = 30;
+    // US9 (Sprint 4, S4-06): the App Server does not store the anonymous choice yet. Show the toggle when it does.
+    private const bool AnonymousJoinSupported = false;
 
     [SupplyParameterFromQuery(Name = "code")]
     public string? CodeFromQuery { get; set; }
 
     private string code = "";
     private string nickname = "";
-    private bool anonymous = true;
+    private bool anonymous;
     private bool busy;
     private bool codeMissing;
     private bool nicknameMissing;
@@ -125,7 +125,7 @@
         busy = true;
         try
         {
-            var result = await Api.JoinPartyAsync(code, new JoinPartyRequest(trimmedNickname, anonymous));
+            var result = await Api.JoinPartyAsync(code, new JoinPartyRequest(trimmedNickname));
             if (!result.IsOk || result.Value is null)
             {
                 error = result.Error ?? "Couldn't join this party.";
@@ -133,7 +133,7 @@
             }
 
             var joined = result.Value;
-            Guest.SetSession(joined.JoinCode, joined.GuestId, joined.Nickname, joined.PartyName, anonymous);
+            Guest.SetSession(joined.JoinCode, joined.GuestId, joined.Nickname, joined.PartyName, AnonymousJoinSupported && anonymous);
             Nav.NavigateTo("/search", replace: true);
         }
         finally
