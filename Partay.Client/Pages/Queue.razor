@@ -30,7 +30,7 @@
         <section class="now-playing card" aria-labelledby="now-playing-heading">
             @if (snapshot.NowPlaying is { } playing)
             {
-                <h2 id="now-playing-heading" class="playing-label"><span aria-hidden="true">▮▮▮</span> @(playing.IsPlaying ? "Now playing" : "Paused")</h2>
+                <h2 id="now-playing-heading" class="playing-label"><span class="eq @(playing.IsPlaying ? "on" : "")" aria-hidden="true"><i></i><i></i><i></i></span>@(playing.IsPlaying ? "Now playing" : "Paused")</h2>
                 <div class="playing-details">
                     <div class="album-art playing-art">
                         @if (!string.IsNullOrWhiteSpace(playing.AlbumArtUrl))
