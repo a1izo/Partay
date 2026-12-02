@@ -2,15 +2,12 @@
 @inject PartayApiClient Api
 @inject GuestSessionService Guest
 @inject NavigationManager Nav
-@inject DemoPartyService Demo
 
 <PageTitle>Add a song · Partay</PageTitle>
 
 <div class="guest-page search-page">
     <h1 class="title">Add a song</h1>
-    <p class="subtitle">@(Demo.IsSession(Guest.JoinCode ?? "", Guest.GuestId)
-        ? "Search sample songs and add them to the demo queue."
-        : "Search Spotify and add it to the queue.")</p>
+    <p class="subtitle">Search Spotify and add it to the queue.</p>
 
     @if (error is not null)
     {
@@ -129,7 +126,7 @@
         addedMessage = null;
         try
         {
-            var result = await Api.SearchTracksAsync(Guest.JoinCode, trimmed);
+            var result = await Api.SearchTracksAsync(trimmed);
             if (!result.IsOk || result.Value is null)
             {
                 results = [];

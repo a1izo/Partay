@@ -8,7 +8,7 @@
 <div class="queue-page" inert="@profileOpen">
     <header class="queue-header">
         <div>
-            <h1 class="title">@(Guest.PartyName ?? "The party")</h1>
+            <h1 class="title">@(Guest.PartyName ?? snapshot?.PartyName ?? "The party")</h1>
             <p class="subtitle">Vote for what plays next.</p>
         </div>
         <button type="button" class="avatar avatar-button" aria-label="Open your profile" @ref="profileButton" @onclick="OpenProfile">
@@ -28,9 +28,9 @@
     else if (snapshot is not null)
     {
         <section class="now-playing card" aria-labelledby="now-playing-heading">
-            <h2 id="now-playing-heading" class="playing-label"><span aria-hidden="true">▮▮▮</span> Now playing</h2>
             @if (snapshot.NowPlaying is { } playing)
             {
+                <h2 id="now-playing-heading" class="playing-label"><span aria-hidden="true">▮▮▮</span> @(playing.IsPlaying ? "Now playing" : "Paused")</h2>
                 <div class="playing-details">
                     <div class="album-art playing-art">
                         @if (!string.IsNullOrWhiteSpace(playing.AlbumArtUrl))
@@ -53,6 +53,7 @@
             }
             else
             {
+                <h2 id="now-playing-heading" class="playing-label">Now playing</h2>
                 <p class="caption empty-message">Nothing is playing right now.</p>
             }
         </section>
@@ -62,7 +63,7 @@
                 <h2 id="up-next-heading" class="eyebrow">Up next</h2>
                 <button type="button" class="refresh-button" @onclick="LoadQueue">Refresh</button>
             </div>
-            @if (snapshot.UpNext is not { Count: > 0 })
+            @if (snapshot.UpNext.Count == 0)
             {
                 <p class="caption">The queue is empty. Add a song to get it started.</p>
             }
@@ -105,28 +106,23 @@
 @if (profileOpen)
 {
     <div class="sheet-overlay" @onkeydown="ProfileKeyDown">
-        <button type="button" class="sheet-backdrop" aria-hidden="true" tabindex="-1" disabled="@profileBusy" @onclick="CloseProfile"></button>
+        <button type="button" class="sheet-backdrop" aria-hidden="true" tabindex="-1" @onclick="CloseProfile"></button>
         <section class="profile-sheet" role="dialog" aria-modal="true" aria-labelledby="profile-title">
             <div class="sheet-handle" aria-hidden="true"></div>
             <div class="profile-heading">
                 <span class="avatar profile-avatar" aria-hidden="true">@Initial(Guest.Nickname)</span>
                 <div><h2 id="profile-title">@Guest.Nickname</h2><p class="caption">At @(Guest.PartyName ?? "the party")</p></div>
-                <button type="button" class="close-button" aria-label="Close profile" disabled="@profileBusy" @onclick="CloseProfile">×</button>
+                <button type="button" class="close-button" aria-label="Close profile" @onclick="CloseProfile">×</button>
             </div>
             @if (profileError is not null)
             {
                 <div class="notice notice-error" role="alert">@profileError</div>
             }
-            <form @onsubmit="SaveProfile" @onsubmit:preventDefault>
-                <label class="label" for="profile-nickname">Your nickname</label>
-                <input id="profile-nickname" class="input" maxlength="30" autocomplete="nickname" disabled="@profileBusy"
-                       @ref="nicknameInput" @bind="nickname" @bind:event="oninput" />
-                <p class="caption privacy-note">
-                    @(Guest.IsAnonymous ? "You're anonymous: other guests see ‘anonymous guest’; the host can see your name." : "Other guests can see your nickname.")
-                </p>
-                <button type="submit" class="btn btn-primary" disabled="@profileBusy">@(profileBusy ? "Please wait…" : "Save")</button>
-            </form>
-            <button type="button" class="leave-button" disabled="@profileBusy" @onclick="LeaveParty">Leave the party</button>
+            @* Changing the nickname needs an App Server endpoint that does not exist yet (not in US1-US14). *@
+            <p class="caption privacy-note">
+                @(Guest.IsAnonymous ? "You're anonymous: other guests see ‘anonymous guest’; the host can see your name." : "Other guests can see your nickname.")
+            </p>
+            <button type="button" class="leave-button" @ref="leaveButton" @onclick="LeaveParty">Leave the party</button>
         </section>
     </div>
 }
@@ -136,12 +132,10 @@
     private bool loading;
     private bool voting;
     private bool profileOpen;
-    private bool profileBusy;
     private bool focusProfile;
     private bool focusProfileButton;
-    private ElementReference nicknameInput;
+    private ElementReference leaveButton;
     private ElementReference profileButton;
-    private string nickname = "";
     private string? error;
     private string? profileError;
 
@@ -160,7 +154,7 @@
         if (focusProfile)
         {
             focusProfile = false;
-            await nicknameInput.FocusAsync();
+            await leaveButton.FocusAsync();
         }
         else if (focusProfileButton)
         {
@@ -182,11 +176,6 @@
                 error = result.Error ?? "Couldn't load the queue.";
                 return;
             }
-            if (result.Value.UpNext is null)
-            {
-                error = "The App Server returned an unexpected queue response.";
-                return;
-            }
             snapshot = result.Value;
         }
         finally { loading = false; }
@@ -199,16 +188,16 @@
         error = null;
         try
         {
+            // The App Server answers a vote with the new ranked queue, so no second request is needed.
             var result = await Api.SetVoteAsync(Guest.JoinCode, track.QueueItemId, !track.VotedByGuest);
-            if (!result.IsOk) error = result.Error ?? "Couldn't update your vote.";
-            else await LoadQueue();
+            if (!result.IsOk || result.Value is null) error = result.Error ?? "Couldn't update your vote.";
+            else snapshot = result.Value;
         }
         finally { voting = false; }
     }
 
     private void OpenProfile()
     {
-        nickname = Guest.Nickname ?? "";
         profileError = null;
         profileOpen = true;
         focusProfile = true;
@@ -216,11 +205,8 @@
 
     private void CloseProfile()
     {
-        if (!profileBusy)
-        {
-            profileOpen = false;
-            focusProfileButton = true;
-        }
+        profileOpen = false;
+        focusProfileButton = true;
     }
 
     private void ProfileKeyDown(KeyboardEventArgs e)
@@ -228,42 +214,14 @@
         if (e.Key == "Escape") CloseProfile();
     }
 
-    private async Task SaveProfile()
+    /// <summary>
+    /// Leaves on this device: the guest session is cleared. The App Server has no leave endpoint, so the guest
+    /// stays in the party's guest list and their songs stay in the queue.
+    /// </summary>
+    private void LeaveParty()
     {
-        if (profileBusy || string.IsNullOrWhiteSpace(Guest.JoinCode) || string.IsNullOrWhiteSpace(Guest.GuestId)) return;
-        var trimmed = nickname.Trim();
-        if (trimmed.Length == 0)
-        {
-            profileError = "Pick a nickname.";
-            return;
-        }
-        profileBusy = true;
-        profileError = null;
-        try
-        {
-            var result = await Api.UpdateNicknameAsync(Guest.JoinCode, Guest.GuestId, trimmed);
-            if (!result.IsOk) { profileError = result.Error ?? "Couldn't save your nickname."; return; }
-            Guest.SetSession(Guest.JoinCode, Guest.GuestId, trimmed, Guest.PartyName, Guest.IsAnonymous);
-            profileOpen = false;
-            focusProfileButton = true;
-            await LoadQueue();
-        }
-        finally { profileBusy = false; }
-    }
-
-    private async Task LeaveParty()
-    {
-        if (profileBusy || string.IsNullOrWhiteSpace(Guest.JoinCode) || string.IsNullOrWhiteSpace(Guest.GuestId)) return;
-        profileBusy = true;
-        profileError = null;
-        try
-        {
-            var result = await Api.LeavePartyAsync(Guest.JoinCode, Guest.GuestId);
-            if (!result.IsOk) { profileError = result.Error ?? "Couldn't leave the party."; return; }
-            Guest.ClearSession();
-            Nav.NavigateTo("/join", replace: true);
-        }
-        finally { profileBusy = false; }
+        Guest.ClearSession();
+        Nav.NavigateTo("/join", replace: true);
     }
 
     private static string Initial(string? value) => string.IsNullOrWhiteSpace(value) ? "?" : value.Trim()[0].ToString().ToUpperInvariant();
