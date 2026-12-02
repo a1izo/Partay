@@ -61,3 +61,36 @@
     flex-direction: column;
     padding: 56px 24px 32px;
 }
+
+/* S3-15: the glows drift slowly around the screen. Only transform moves, so the phone's GPU does the work. */
+.glow {
+    will-change: transform;
+}
+
+.glow-1 { animation: drift-1 24s ease-in-out infinite alternate; }
+.glow-2 { animation: drift-2 30s ease-in-out infinite alternate; }
+.glow-3 { animation: drift-3 27s ease-in-out infinite alternate; }
+
+@keyframes drift-1 {
+    0% { transform: translate(0, 0) scale(1); }
+    50% { transform: translate(140px, 120px) scale(1.12); }
+    100% { transform: translate(60px, 260px) scale(0.95); }
+}
+
+@keyframes drift-2 {
+    0% { transform: translate(0, 0) scale(1); }
+    50% { transform: translate(-150px, -110px) scale(1.1); }
+    100% { transform: translate(-70px, 140px) scale(0.92); }
+}
+
+@keyframes drift-3 {
+    0% { transform: translate(0, 0) scale(1); }
+    50% { transform: translate(120px, -160px) scale(1.15); }
+    100% { transform: translate(200px, -40px) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .glow-1, .glow-2, .glow-3 {
+        animation: none;
+    }
+}

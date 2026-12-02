@@ -4,6 +4,7 @@ import dk.via.partay.app.error.NotFoundException;
 import dk.via.partay.app.model.PartyView;
 import dk.via.partay.app.playback.NowPlayingService;
 import dk.via.partay.app.playback.NowPlayingView;
+import dk.via.partay.app.service.AlbumArtService;
 import dk.via.partay.app.service.PartyService;
 import dk.via.partay.app.web.dto.NowPlayingResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,13 +29,15 @@ class NowPlayingControllerTest {
 
     private PartyService parties;
     private NowPlayingService nowPlaying;
+    private AlbumArtService covers;
     private NowPlayingController controller;
 
     @BeforeEach
     void setUp() {
         parties = mock(PartyService.class);
         nowPlaying = mock(NowPlayingService.class);
-        controller = new NowPlayingController(parties, nowPlaying);
+        covers = mock(AlbumArtService.class);
+        controller = new NowPlayingController(parties, nowPlaying, covers);
         when(parties.getParty(CODE)).thenReturn(PARTY);
     }
 
@@ -42,6 +45,7 @@ class NowPlayingControllerTest {
     void answers200WithTheSongThatPlays() {
         when(nowPlaying.view(1)).thenReturn(Optional.of(new NowPlayingView("0VjIjW4GlUZAMYd2vXMi3b", "Blinding Lights",
                 "The Weeknd", "After Hours", 200040, 12000, true, 3L, "Sofia")));
+        when(covers.coverFor("0VjIjW4GlUZAMYd2vXMi3b")).thenReturn("https://i.scdn.co/image/cover");
 
         ResponseEntity<NowPlayingResponse> r = controller.get(CODE);
 
@@ -54,6 +58,7 @@ class NowPlayingControllerTest {
         assertEquals(true, body.isPlaying());
         assertEquals(3L, body.queueItemId());
         assertEquals("Sofia", body.addedByNickname());
+        assertEquals("https://i.scdn.co/image/cover", body.albumArtUrl());
     }
 
     @Test

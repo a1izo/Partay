@@ -2,6 +2,7 @@ package dk.via.partay.app.web;
 
 import dk.via.partay.app.model.PartyView;
 import dk.via.partay.app.playback.NowPlayingService;
+import dk.via.partay.app.service.AlbumArtService;
 import dk.via.partay.app.service.PartyService;
 import dk.via.partay.app.web.dto.NowPlayingResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -20,10 +21,12 @@ public class NowPlayingController {
 
     private final PartyService parties;
     private final NowPlayingService nowPlaying;
+    private final AlbumArtService covers;
 
-    public NowPlayingController(PartyService parties, NowPlayingService nowPlaying) {
+    public NowPlayingController(PartyService parties, NowPlayingService nowPlaying, AlbumArtService covers) {
         this.parties = parties;
         this.nowPlaying = nowPlaying;
+        this.covers = covers;
     }
 
     @GetMapping
@@ -40,7 +43,8 @@ public class NowPlayingController {
         PartyView party = parties.getParty(joinCode);
         return nowPlaying.view(party.id())
                 .map(v -> ResponseEntity.ok(new NowPlayingResponse(v.spotifyTrackId(), v.title(), v.artist(), v.album(),
-                        v.durationMs(), v.progressMs(), v.isPlaying(), v.queueItemId(), v.addedByNickname())))
+                        v.durationMs(), v.progressMs(), v.isPlaying(), v.queueItemId(), v.addedByNickname(),
+                        covers.coverFor(v.spotifyTrackId()))))
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 }

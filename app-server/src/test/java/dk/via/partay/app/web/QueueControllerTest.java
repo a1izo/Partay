@@ -6,6 +6,7 @@ import dk.via.partay.app.model.PartyView;
 import dk.via.partay.app.model.QueueItemView;
 import dk.via.partay.app.model.RankedItem;
 import dk.via.partay.app.playback.NowPlayingView;
+import dk.via.partay.app.service.AlbumArtService;
 import dk.via.partay.app.service.QueueService;
 import dk.via.partay.app.web.dto.QueueResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,12 +32,14 @@ class QueueControllerTest {
             "QUEUED");
 
     private QueueService queue;
+    private AlbumArtService covers;
     private QueueController controller;
 
     @BeforeEach
     void setUp() {
         queue = mock(QueueService.class);
-        controller = new QueueController(queue);
+        covers = mock(AlbumArtService.class);
+        controller = new QueueController(queue, covers);
     }
 
     @Test
@@ -87,5 +90,16 @@ class QueueControllerTest {
                 .thenReturn(new QueueService.Queue(PARTY, List.of(new RankedItem(1, ITEM, 0, 0, 0, 0))));
 
         assertNull(controller.get(CODE, null).nowPlaying());
+    }
+
+    @Test
+    void eachQueueEntryCarriesTheAlbumCover() {
+        when(queue.getQueue(CODE, null))
+                .thenReturn(new QueueService.Queue(PARTY, List.of(new RankedItem(1, ITEM, 0, 0, 0, 0))));
+        when(covers.coverFor(ITEM.spotifyTrackId())).thenReturn("https://i.scdn.co/image/cover");
+
+        QueueResponse r = controller.get(CODE, null);
+
+        assertEquals("https://i.scdn.co/image/cover", r.items().get(0).albumArtUrl());
     }
 }

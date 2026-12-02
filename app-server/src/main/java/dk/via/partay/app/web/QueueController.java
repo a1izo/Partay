@@ -3,6 +3,7 @@ package dk.via.partay.app.web;
 import dk.via.partay.app.error.UnauthorizedException;
 import dk.via.partay.app.model.QueueItemView;
 import dk.via.partay.app.model.RankedItem;
+import dk.via.partay.app.service.AlbumArtService;
 import dk.via.partay.app.playback.NowPlayingView;
 import dk.via.partay.app.service.QueueService;
 import dk.via.partay.app.web.dto.AddSongRequest;
@@ -29,9 +30,11 @@ public class QueueController {
     static final String HOST_HEADER = "X-Host-Session";
 
     private final QueueService queue;
+    private final AlbumArtService covers;
 
-    public QueueController(QueueService queue) {
+    public QueueController(QueueService queue, AlbumArtService covers) {
         this.queue = queue;
+        this.covers = covers;
     }
 
     @PostMapping
@@ -92,19 +95,19 @@ public class QueueController {
         return toResponse(queue.removeSong(joinCode, hostSessionId, itemId));
     }
 
-    private static QueueResponse toResponse(QueueService.Queue q) {
+    private QueueResponse toResponse(QueueService.Queue q) {
         NowPlayingView n = q.nowPlaying();
         NowPlayingResponse nowPlaying = n == null ? null : new NowPlayingResponse(n.spotifyTrackId(), n.title(),
                 n.artist(), n.album(), n.durationMs(), n.progressMs(), n.isPlaying(), n.queueItemId(),
-                n.addedByNickname());
+                n.addedByNickname(), covers.coverFor(n.spotifyTrackId()));
         return new QueueResponse(q.party().joinCode(), q.party().name(),
-                q.items().stream().map(QueueController::toEntry).toList(), nowPlaying);
+                q.items().stream().map(this::toEntry).toList(), nowPlaying);
     }
 
-    private static QueueEntryResponse toEntry(RankedItem r) {
+    private QueueEntryResponse toEntry(RankedItem r) {
         QueueItemView i = r.item();
         return new QueueEntryResponse(r.position(), i.id(), i.spotifyTrackId(), i.title(), i.artist(), i.album(),
                 i.addedByNickname(), r.score(), r.upvotes(), r.downvotes(), r.myVote(), i.durationMs(), i.addedAt(),
-                i.status());
+                i.status(), covers.coverFor(i.spotifyTrackId()));
     }
 }

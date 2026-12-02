@@ -292,3 +292,87 @@
     font-weight: 600;
     cursor: pointer;
 }
+/* S3-15: small motion so the queue feels alive. All of it stops for users who ask for reduced motion. */
+
+/* Now playing equaliser: three bars that bounce while the song plays and rest when it is paused.
+   The music plays in the Spotify app, so the bars cannot follow the real sound. */
+.eq {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 11px;
+    margin-right: 7px;
+    vertical-align: -1px;
+}
+
+.eq i {
+    display: block;
+    width: 3px;
+    height: 35%;
+    border-radius: 1px;
+    background-color: currentColor;
+}
+
+.eq i:nth-child(2) { height: 100%; }
+.eq i:nth-child(3) { height: 60%; }
+
+.eq.on i {
+    animation: eq-bounce 0.9s ease-in-out infinite;
+}
+
+.eq.on i:nth-child(2) { animation-duration: 0.7s; animation-delay: -0.25s; }
+.eq.on i:nth-child(3) { animation-duration: 1.1s; animation-delay: -0.5s; }
+
+@keyframes eq-bounce {
+    0%, 100% { height: 25%; }
+    50% { height: 100%; }
+}
+
+/* Songs slide in when the queue renders */
+.track-card {
+    animation: card-in 0.35s ease-out both;
+}
+
+.track-card:nth-child(2) { animation-delay: 0.04s; }
+.track-card:nth-child(3) { animation-delay: 0.08s; }
+.track-card:nth-child(4) { animation-delay: 0.12s; }
+.track-card:nth-child(n+5) { animation-delay: 0.16s; }
+
+@keyframes card-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+}
+
+/* The heart pops when a guest likes a song */
+.vote-button svg {
+    transition: fill 0.2s ease, stroke 0.2s ease, transform 0.15s ease;
+}
+
+.vote-button:active svg {
+    transform: scale(0.88);
+}
+
+.vote-button.voted svg {
+    animation: heart-pop 0.3s ease-out;
+}
+
+@keyframes heart-pop {
+    0% { transform: scale(0.85); }
+    55% { transform: scale(1.18); }
+    100% { transform: scale(1); }
+}
+
+.album-art img {
+    animation: fade-in 0.4s ease-out both;
+}
+
+@keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .eq.on i, .track-card, .vote-button.voted svg, .album-art img {
+        animation: none;
+    }
+}

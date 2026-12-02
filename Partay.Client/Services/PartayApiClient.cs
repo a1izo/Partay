@@ -106,10 +106,10 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
 
         var q = result.Value;
         var upNext = (q.Items ?? [])
-            .Select(e => new QueueEntry(e.ItemId, e.Title, e.Artist, null, e.AddedBy, e.Upvotes, e.MyVote > 0))
+            .Select(e => new QueueEntry(e.ItemId, e.Title, e.Artist, e.AlbumArtUrl, e.AddedBy, e.Upvotes, e.MyVote > 0))
             .ToArray();
         var playing = q.NowPlaying is { } np
-            ? new PlayingTrack(np.Title ?? "", np.Artist ?? "", null, np.AddedByNickname, np.ProgressMs,
+            ? new PlayingTrack(np.Title ?? "", np.Artist ?? "", np.AlbumArtUrl, np.AddedByNickname, np.ProgressMs,
                 np.DurationMs, np.IsPlaying)
             : null;
         return ApiResult<QueueSnapshot>.Ok(new QueueSnapshot(playing, upNext, q.PartyName));
@@ -224,10 +224,10 @@ public sealed record QueueResponse(string? JoinCode, string? PartyName, IReadOnl
     NowPlayingResponse? NowPlaying);
 
 public sealed record QueueEntryResponse(int Position, long ItemId, string SpotifyTrackId, string Title, string Artist,
-    string? Album, string? AddedBy, int Score, int Upvotes, int Downvotes, int MyVote, int DurationMs, string? Status);
+    string? Album, string? AddedBy, int Score, int Upvotes, int Downvotes, int MyVote, int DurationMs, string? Status, string? AlbumArtUrl);
 
 public sealed record NowPlayingResponse(string? SpotifyTrackId, string? Title, string? Artist, string? Album,
-    int DurationMs, long ProgressMs, bool IsPlaying, long? QueueItemId, string? AddedByNickname);
+    int DurationMs, long ProgressMs, bool IsPlaying, long? QueueItemId, string? AddedByNickname, string? AlbumArtUrl);
 
 // View models the guest pages render.
 public sealed record GuestJoined(string GuestId, string Nickname, string? PartyName, string JoinCode, string? Theme);
