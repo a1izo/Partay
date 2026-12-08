@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Built-in list of 20 well-known tracks. Keeps the demo alive when Spotify or the network fails.
+ * Built-in list of 21 well-known tracks (one of them explicit). Keeps the demo alive when Spotify or the network fails.
  * IDs are 22 characters ("mock" + 18 digits), so they pass the same validation as real Spotify IDs.
  */
 public class MockSpotifyClient implements SpotifyClient {
@@ -37,7 +37,8 @@ public class MockSpotifyClient implements SpotifyClient {
             track(17, "Bad Guy", "Billie Eilish", "When We All Fall Asleep, Where Do We Go?", 194088),
             track(18, "Happy", "Pharrell Williams", "G I R L", 232720),
             track(19, "Hey Ya!", "OutKast", "Speakerboxxx/The Love Below", 235213),
-            track(20, "Take On Me", "a-ha", "Hunting High and Low", 225280));
+            track(20, "Take On Me", "a-ha", "Hunting High and Low", 225280),
+            explicitTrack(21, "Lose Yourself", "Eminem", "8 Mile", 326466));
 
     private final TraceRecorder traces;
 
@@ -83,5 +84,10 @@ public class MockSpotifyClient implements SpotifyClient {
 
     private static TrackInfo track(int n, String title, String artist, String album, int durationMs) {
         return new TrackInfo(String.format("mock%018d", n), title, artist, album, durationMs, null);
+    }
+
+    /** One explicit track, so the explicit filter can be tried in mock mode. */
+    private static TrackInfo explicitTrack(int n, String title, String artist, String album, int durationMs) {
+        return new TrackInfo(String.format("mock%018d", n), title, artist, album, durationMs, null, true);
     }
 }

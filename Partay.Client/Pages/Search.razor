@@ -25,6 +25,17 @@
         <button type="button" class="btn btn-glass btn-small" disabled="@busy" @onclick="SearchTracks">Search</button>
     </div>
 
+    @if (rules is not null)
+    {
+        <div class="song-counter @(songsLeft == 0 ? "song-counter-empty" : "")" role="status" aria-live="polite">
+            @SongsLeftText()
+        </div>
+        @if (rules.ExplicitFilter)
+        {
+            <div class="caption filter-note">This party doesn't allow explicit songs.</div>
+        }
+    }
+
     <div class="search-meta" aria-live="polite">
         @if (busy)
         {
@@ -63,12 +74,15 @@
                     }
                 </div>
                 <div class="track-info">
-                    <div class="track-title">@track.Title</div>
+                    <div class="track-title">@track.Title @if (track.Explicit)
+                        {
+                            <span class="explicit-badge" title="Explicit" aria-label="Explicit">E</span>
+                        }</div>
                     <div class="track-artist">@track.Artist</div>
                 </div>
                 <button type="button" class="add-button" aria-label="Add @track.Title by @track.Artist"
-                        disabled="@addingIds.Contains(track.SpotifyTrackId)" @onclick="() => AddTrack(track)">
-                    @(addingIds.Contains(track.SpotifyTrackId) ? "…" : "Add")
+                        disabled="@(addingIds.Contains(track.SpotifyTrackId) || !CanAdd(track))" @onclick="() => AddTrack(track)">
+                    @AddButtonText(track)
                 </button>
             </div>
         }
@@ -87,14 +101,55 @@
     private string? addedMessage;
     private IReadOnlyList<TrackSearchResult> results = [];
     private readonly HashSet<string> addingIds = [];
+    private PartyRules? rules;
+    private int? songsLeft;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         if (string.IsNullOrWhiteSpace(Guest.GuestId) || string.IsNullOrWhiteSpace(Guest.JoinCode))
         {
             Nav.NavigateTo("/join", replace: true);
+            return;
+        }
+
+        var party = await Api.GetPartyRulesAsync(Guest.JoinCode);
+        if (party.IsOk)
+        {
+            rules = party.Value;
+        }
+        await RefreshSongsLeftAsync();
+    }
+
+    /// <summary>US8: asks the App Server how many songs this guest can still add.</summary>
+    private async Task RefreshSongsLeftAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Guest.JoinCode))
+        {
+            return;
+        }
+        var queue = await Api.GetQueueAsync(Guest.JoinCode);
+        if (queue.IsOk && queue.Value?.SongsLeft is { } left)
+        {
+            songsLeft = left;
         }
     }
+
+    private string SongsLeftText() => songsLeft switch
+    {
+        null => $"You can add up to {rules!.SongLimitPerGuest} songs at a time.",
+        0 => "No songs left. You can add another one when one of yours has played.",
+        1 => "1 song left",
+        var n => $"{n} songs left",
+    };
+
+    /// <summary>The App Server decides. This only keeps a guest from tapping a button that is sure to fail.</summary>
+    private bool CanAdd(TrackSearchResult track) =>
+        songsLeft != 0 && !(rules?.ExplicitFilter == true && track.Explicit);
+
+    private string AddButtonText(TrackSearchResult track) =>
+        addingIds.Contains(track.SpotifyTrackId) ? "…"
+        : rules?.ExplicitFilter == true && track.Explicit ? "Blocked"
+        : "Add";
 
     private async Task SearchOnEnter(KeyboardEventArgs e)
     {
@@ -164,10 +219,12 @@
             if (!result.IsOk)
             {
                 error = result.Error ?? "Couldn't add this song.";
+                await RefreshSongsLeftAsync(); // the limit may have been reached from another tab or device
                 return;
             }
 
             addedMessage = $"{track.Title} was added to the queue.";
+            await RefreshSongsLeftAsync();
         }
         finally
         {

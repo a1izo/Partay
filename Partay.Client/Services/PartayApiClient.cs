@@ -69,7 +69,7 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
         }
 
         IReadOnlyList<TrackSearchResult> tracks = (result.Value.Tracks ?? [])
-            .Select(t => new TrackSearchResult(t.SpotifyTrackId, t.Title, t.Artist, t.ImageUrl))
+            .Select(t => new TrackSearchResult(t.SpotifyTrackId, t.Title, t.Artist, t.ImageUrl, t.Explicit))
             .ToArray();
         return ApiResult<IReadOnlyList<TrackSearchResult>>.Ok(tracks);
     }
@@ -77,6 +77,17 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
     /// <summary>UC3: adds a song to the queue. The guest comes from the X-Guest-Id header.</summary>
     public Task<ApiResult<QueuedTrack>> AddTrackAsync(string joinCode, AddTrackRequest request) =>
         SendAsync<QueuedTrack>(HttpMethod.Post, $"api/parties/{Uri.EscapeDataString(joinCode)}/queue", request);
+
+    /// <summary>The rules of a party (song limit, explicit filter), read from GET /api/parties/{joinCode}.</summary>
+    public async Task<ApiResult<PartyRules>> GetPartyRulesAsync(string joinCode)
+    {
+        var result = await SendAsync<PartyCreated>(HttpMethod.Get, $"api/parties/{Uri.EscapeDataString(joinCode)}", null);
+        if (!result.IsOk || result.Value?.Rules is null)
+        {
+            return ApiResult<PartyRules>.Fail(result.Status, result.Error ?? "Couldn't read the party rules.");
+        }
+        return ApiResult<PartyRules>.Ok(result.Value.Rules);
+    }
 
     /// <summary>UC5: the ranked queue (QUEUED songs only) and the song that plays now.</summary>
     public async Task<ApiResult<QueueSnapshot>> GetQueueAsync(string joinCode)
@@ -112,7 +123,7 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
             ? new PlayingTrack(np.Title ?? "", np.Artist ?? "", np.AlbumArtUrl, np.AddedByNickname, np.ProgressMs,
                 np.DurationMs, np.IsPlaying)
             : null;
-        return ApiResult<QueueSnapshot>.Ok(new QueueSnapshot(playing, upNext, q.PartyName));
+        return ApiResult<QueueSnapshot>.Ok(new QueueSnapshot(playing, upNext, q.PartyName, q.SongLimit, q.SongsLeft));
     }
 
     private async Task<ApiResult<T>> SendAsync<T>(HttpMethod method, string path, object? body,
@@ -212,7 +223,7 @@ public sealed record JoinPartyResponse(string GuestId, string Nickname, string R
 public sealed record SearchResponse(string? Query, bool Cached, long TookMs, IReadOnlyList<TrackResponse>? Tracks);
 
 public sealed record TrackResponse(string SpotifyTrackId, string Title, string Artist, string? Album, int DurationMs,
-    string? ImageUrl);
+    string? ImageUrl, bool Explicit = false);
 
 public sealed record AddTrackRequest(string SpotifyTrackId);
 
@@ -221,7 +232,7 @@ public sealed record QueuedTrack(long ItemId, string SpotifyTrackId, string Titl
 public sealed record VoteRequest(int Value);
 
 public sealed record QueueResponse(string? JoinCode, string? PartyName, IReadOnlyList<QueueEntryResponse>? Items,
-    NowPlayingResponse? NowPlaying);
+    NowPlayingResponse? NowPlaying, int? SongLimit = null, int? SongsLeft = null);
 
 public sealed record QueueEntryResponse(int Position, long ItemId, string SpotifyTrackId, string Title, string Artist,
     string? Album, string? AddedBy, int Score, int Upvotes, int Downvotes, int MyVote, int DurationMs, string? Status, string? AlbumArtUrl);
@@ -232,9 +243,12 @@ public sealed record NowPlayingResponse(string? SpotifyTrackId, string? Title, s
 // View models the guest pages render.
 public sealed record GuestJoined(string GuestId, string Nickname, string? PartyName, string JoinCode, string? Theme);
 
-public sealed record TrackSearchResult(string SpotifyTrackId, string Title, string Artist, string? AlbumArtUrl);
+public sealed record TrackSearchResult(string SpotifyTrackId, string Title, string Artist, string? AlbumArtUrl,
+    bool Explicit = false);
 
-public sealed record QueueSnapshot(PlayingTrack? NowPlaying, IReadOnlyList<QueueEntry> UpNext, string? PartyName);
+/// <param name="SongsLeft">How many songs this guest can still add (US8). Null when the App Server did not say.</param>
+public sealed record QueueSnapshot(PlayingTrack? NowPlaying, IReadOnlyList<QueueEntry> UpNext, string? PartyName,
+    int? SongLimit = null, int? SongsLeft = null);
 
 public sealed record PlayingTrack(string Title, string Artist, string? AlbumArtUrl, string? AddedBy,
     long? PositionMs, long? DurationMs, bool IsPlaying);
