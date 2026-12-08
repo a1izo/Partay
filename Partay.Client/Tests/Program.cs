@@ -105,6 +105,24 @@ guest.ClearSession();
 Check(guest.GuestId is null && guest.JoinCode is null && guest.Nickname is null && guest.PartyName is null
       && !guest.IsAnonymous && changes == 2, "guest session clear");
 
+// US7: the host removes a song. DELETE on the queue item, answer is the new ranked queue.
+handler.Respond = request =>
+{
+    Check(request.Method == HttpMethod.Delete && request.RequestUri!.AbsolutePath == "/api/parties/AB1234/queue/42", "remove route");
+    return Task.FromResult(Json(HttpStatusCode.OK,
+        """{"joinCode":"AB1234","partyName":"Party","items":[{"position":1,"itemId":43,"spotifyTrackId":"t","title":"Next","artist":"A","album":"X","addedBy":"Sam","score":1,"upvotes":1,"downvotes":0,"myVote":0,"durationMs":1,"addedAt":"2026-12-02T10:00:00Z","status":"QUEUED","albumArtUrl":null}],"nowPlaying":null}"""));
+};
+var removed = await api.RemoveTrackAsync("AB1234", 42);
+Check(removed.IsOk && removed.Value!.UpNext.Single().QueueItemId == 43 && removed.Value.UpNext[0].VoteCount == 1, "remove answer is the new queue");
+
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.Conflict, """{"detail":"This song is playing now. Skip it in the Spotify app."}"""));
+var playingNow = await api.RemoveTrackAsync("AB1234", 42);
+Check(!playingNow.IsOk && playingNow.Status == HttpStatusCode.Conflict && playingNow.Error!.Contains("Spotify app"), "remove of the playing song is a 409");
+
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.Forbidden, """{"detail":"Only the host of this party can do that"}"""));
+var notHost = await api.RemoveTrackAsync("AB1234", 42);
+Check(!notHost.IsOk && notHost.Status == HttpStatusCode.Forbidden, "remove by a non-host is a 403");
+
 Console.WriteLine("Guest API and session smoke tests passed.");
 
 static HttpResponseMessage Json(HttpStatusCode status, string body) => new(status)

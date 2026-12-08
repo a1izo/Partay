@@ -97,6 +97,17 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
         return ToSnapshot(result);
     }
 
+    /// <summary>
+    /// US7: the host removes a song. Sends the host session; the App Server answers with the new ranked queue.
+    /// 409 means the song plays now (skip it in the Spotify app), 404 that it is already gone.
+    /// </summary>
+    public async Task<ApiResult<QueueSnapshot>> RemoveTrackAsync(string joinCode, long queueItemId)
+    {
+        var result = await SendAsync<QueueResponse>(HttpMethod.Delete,
+            $"api/parties/{Uri.EscapeDataString(joinCode)}/queue/{queueItemId}", null);
+        return ToSnapshot(result);
+    }
+
     private static ApiResult<QueueSnapshot> ToSnapshot(ApiResult<QueueResponse> result)
     {
         if (!result.IsOk || result.Value is null)
