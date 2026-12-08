@@ -1,6 +1,215 @@
 @page "/host/queue"
+@implements IDisposable
+@inject PartayApiClient Api
+@inject HostSessionService Host
+@inject NavigationManager Nav
 
-<h1>Live queue</h1>
-<p style="color: var(--text-muted); font-size: 0.9rem;">
-    Coming in Sprint 3.
-</p>
+@* Figma: Host 4 Live queue. US7 host controls: the host sees the ranked queue and removes a song (UC7).
+   Playback stays in the Spotify app (inception Table 2), so there is no pause or skip here. *@
+<PageTitle>Live queue · Partay</PageTitle>
+
+@if (Host.Party is { } party)
+{
+    <div class="host-queue">
+        <header class="host-header">
+            <div>
+                <h1 class="title">@party.Name</h1>
+                <p class="subtitle">Join code <strong class="code">@party.JoinCode</strong></p>
+            </div>
+            <a class="btn btn-ghost btn-small" href="host/code">Show code</a>
+        </header>
+
+        @if (error is not null)
+        {
+            <div class="notice notice-error" role="alert">@error</div>
+        }
+        @if (party.PlaylistUrl is not null)
+        {
+            <p class="caption playlist-link"><a href="@party.PlaylistUrl" target="_blank" rel="noopener">Open the party playlist in Spotify</a></p>
+        }
+
+        @if (loading && snapshot is null)
+        {
+            <p class="caption" role="status">Loading the queue…</p>
+        }
+        else if (snapshot is not null)
+        {
+            <section class="now-playing card" aria-labelledby="now-playing-heading">
+                @if (snapshot.NowPlaying is { } playing)
+                {
+                    <h2 id="now-playing-heading" class="playing-label">@(playing.IsPlaying ? "Now playing" : "Paused")</h2>
+                    <div class="playing-details">
+                        <div class="album-art playing-art">
+                            @if (!string.IsNullOrWhiteSpace(playing.AlbumArtUrl))
+                            {
+                                <img src="@playing.AlbumArtUrl" alt="" />
+                            }
+                        </div>
+                        <div class="track-info">
+                            <div class="track-title">@playing.Title</div>
+                            <div class="track-artist">@playing.Artist@if (!string.IsNullOrWhiteSpace(playing.AddedBy)){<text>, added by @playing.AddedBy</text>}</div>
+                        </div>
+                    </div>
+                    <p class="caption skip-note">To skip this song, use the Spotify app.</p>
+                }
+                else
+                {
+                    <h2 id="now-playing-heading" class="playing-label">Now playing</h2>
+                    <p class="caption empty-message">Nothing is playing. Start the party playlist in Spotify.</p>
+                }
+            </section>
+
+            <section aria-labelledby="up-next-heading">
+                <div class="section-heading">
+                    <h2 id="up-next-heading" class="eyebrow">Up next (@snapshot.UpNext.Count)</h2>
+                    <button type="button" class="refresh-button" disabled="@loading" @onclick="() => LoadQueue(false)">Refresh</button>
+                </div>
+                @if (snapshot.UpNext.Count == 0)
+                {
+                    <p class="caption">The queue is empty. Guests can add songs with the join code.</p>
+                }
+                else
+                {
+                    <div class="track-list">
+                        @foreach (var track in snapshot.UpNext)
+                        {
+                            <div class="track-card card" @key="track.QueueItemId">
+                                <div class="album-art">
+                                    @if (!string.IsNullOrWhiteSpace(track.AlbumArtUrl))
+                                    {
+                                        <img src="@track.AlbumArtUrl" alt="" />
+                                    }
+                                </div>
+                                <div class="track-info">
+                                    <div class="track-title">@track.Title</div>
+                                    <div class="track-artist">@track.Artist@if (!string.IsNullOrWhiteSpace(track.AddedBy)){<text>, added by @track.AddedBy</text>}</div>
+                                    <div class="track-votes">@track.VoteCount @(track.VoteCount == 1 ? "like" : "likes")</div>
+                                </div>
+                                @if (confirmingId == track.QueueItemId)
+                                {
+                                    <div class="confirm">
+                                        <button type="button" class="remove-confirm" disabled="@removing" @onclick="() => Remove(track)">Remove</button>
+                                        <button type="button" class="remove-cancel" disabled="@removing" @onclick="Cancel">Keep</button>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <button type="button" class="remove-button" aria-label="Remove @track.Title from the queue"
+                                            disabled="@removing" @onclick="() => Ask(track)">×</button>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+        }
+        else
+        {
+            <button type="button" class="refresh-button retry-button" @onclick="() => LoadQueue(false)">Try again</button>
+        }
+    </div>
+}
+
+@code {
+    private static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(3);
+
+    private QueueSnapshot? snapshot;
+    private bool loading;
+    private bool removing;
+    private long? confirmingId;
+    private string? error;
+    private System.Threading.Timer? timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Host.LoadAsync();
+        if (!Host.IsSignedIn || Host.Party is null || string.IsNullOrEmpty(Host.Party.JoinCode))
+        {
+            Nav.NavigateTo("/", replace: true);
+            return;
+        }
+        await LoadQueue(false);
+        // The page stays up to date by asking again every few seconds. The guests' live updates over
+        // WebSocket are US5; the host page only needs to see new songs and votes.
+        timer = new System.Threading.Timer(_ => _ = InvokeAsync(() => LoadQueue(true)), null, RefreshEvery, RefreshEvery);
+    }
+
+    /// <param name="quiet">A background refresh: no spinner state and no error when it fails once.</param>
+    private async Task LoadQueue(bool quiet)
+    {
+        if (loading || removing || Host.Party is not { } party)
+        {
+            return;
+        }
+        loading = true;
+        try
+        {
+            var result = await Api.GetQueueAsync(party.JoinCode);
+            if (result.IsOk && result.Value is not null)
+            {
+                snapshot = result.Value;
+                error = null;
+                // A song that left the queue while the host was about to remove it needs no confirmation.
+                if (confirmingId is { } id && snapshot.UpNext.All(t => t.QueueItemId != id))
+                {
+                    confirmingId = null;
+                }
+            }
+            else if (!quiet)
+            {
+                error = result.Error ?? "Couldn't load the queue.";
+            }
+        }
+        finally
+        {
+            loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void Ask(QueueEntry track)
+    {
+        error = null;
+        confirmingId = track.QueueItemId;
+    }
+
+    private void Cancel() => confirmingId = null;
+
+    /// <summary>UC7: removes the song from the queue and from the Spotify playlist (the App Server does both).</summary>
+    private async Task Remove(QueueEntry track)
+    {
+        if (removing || Host.Party is not { } party)
+        {
+            return;
+        }
+        removing = true;
+        error = null;
+        try
+        {
+            var result = await Api.RemoveTrackAsync(party.JoinCode, track.QueueItemId);
+            if (result.IsOk && result.Value is not null)
+            {
+                snapshot = result.Value;
+            }
+            else if (result.Status == System.Net.HttpStatusCode.NotFound)
+            {
+                error = $"“{track.Title}” was already gone.";
+            }
+            else
+            {
+                error = result.Error ?? "Couldn't remove this song.";
+            }
+            confirmingId = null;
+        }
+        finally
+        {
+            removing = false;
+        }
+        if (error is not null)
+        {
+            await LoadQueue(true);
+        }
+    }
+
+    public void Dispose() => timer?.Dispose();
+}
