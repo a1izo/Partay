@@ -28,7 +28,7 @@ public class SearchController {
         SearchService.Result r = search.search(q, limit);
         return new SearchResponse(r.query(), r.cached(), r.tookMs(), r.tracks().stream()
                 .map(t -> new TrackResponse(t.spotifyTrackId(), t.title(), t.artist(), t.album(), t.durationMs(),
-                        t.previewImageUrl()))
+                        t.previewImageUrl(), t.explicit()))
                 .toList());
     }
 }

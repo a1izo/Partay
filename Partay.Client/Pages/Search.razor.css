@@ -126,3 +126,32 @@
     clip-path: inset(50%);
     white-space: nowrap;
 }
+.song-counter {
+    margin-bottom: 8px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: var(--surface-2, rgba(255, 255, 255, 0.08));
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.song-counter-empty {
+    color: var(--ink-muted);
+}
+
+.filter-note {
+    margin-bottom: 8px;
+}
+
+.explicit-badge {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: var(--ink-muted);
+    color: var(--bg, #000);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    vertical-align: middle;
+}
