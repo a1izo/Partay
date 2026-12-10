@@ -20,6 +20,7 @@ import dk.via.partay.app.playlist.PlaylistSyncService;
 import dk.via.partay.app.spotify.SpotifyClient;
 import dk.via.partay.app.spotify.TrackInfo;
 import dk.via.partay.app.trace.TraceRecorder;
+import dk.via.partay.app.ws.QueueLiveNotifier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -55,6 +56,7 @@ class QueueServiceTest {
     private PartyPlaylistService playlists;
     private PlaylistSyncService playlistSync;
     private NowPlayingStore nowPlayingStore;
+    private QueueLiveNotifier liveUpdates;
     private QueueService service;
 
     @BeforeEach
@@ -66,9 +68,10 @@ class QueueServiceTest {
         playlists = mock(PartyPlaylistService.class);
         playlistSync = mock(PlaylistSyncService.class);
         nowPlayingStore = new NowPlayingStore();
+        liveUpdates = mock(QueueLiveNotifier.class);
         NowPlayingService nowPlaying = new NowPlayingService(nowPlayingStore, data, spotify, trackCache);
         service = new QueueService(data, spotify, parties, trackCache, new TraceRecorder(), playlists, playlistSync,
-                nowPlaying);
+                nowPlaying, liveUpdates);
 
         when(data.getPartyByJoinCode(CODE)).thenReturn(PARTY);
         when(data.getGuest(SOFIA_ID)).thenReturn(SOFIA);
@@ -493,5 +496,22 @@ class QueueServiceTest {
         assertEquals(List.of(), queue.items());
         assertEquals(4L, queue.nowPlaying().queueItemId());
         verify(data).updateQueueItemStatus(1, 3, "REMOVED");
+        verify(liveUpdates).notifyQueueChanged(1, CODE, "song_removed");
+    }
+
+    @Test
+    void addSongAndVoteNotifyLiveUpdatesAndRejectedActionsDoNot() {
+        trackCache.put(TRACK_ID, BLINDING);
+        when(data.addQueueItem(anyLong(), anyString(), anyString(), anyString(), anyString(), anyInt(), anyString()))
+                .thenReturn(ITEM);
+
+        service.addSong(CODE, SOFIA_ID, TRACK_ID);
+        service.vote(CODE, SOFIA_ID, 3, 1);
+
+        verify(liveUpdates).notifyQueueChanged(1, CODE, "song_added");
+        verify(liveUpdates).notifyQueueChanged(1, CODE, "vote");
+
+        assertThrows(NotFoundException.class, () -> service.vote(CODE, SOFIA_ID, 99, 1));
+        verifyNoMoreInteractions(liveUpdates);
     }
 }

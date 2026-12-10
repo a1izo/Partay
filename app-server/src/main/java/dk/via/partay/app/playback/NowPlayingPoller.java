@@ -9,6 +9,7 @@ import dk.via.partay.app.playlist.PartyPlaylist;
 import dk.via.partay.app.playlist.PartyPlaylistStore;
 import dk.via.partay.app.playlist.PlaylistSyncService;
 import dk.via.partay.app.spotify.SpotifyUserClient;
+import dk.via.partay.app.ws.QueueLiveNotifier;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -58,6 +59,7 @@ public class NowPlayingPoller {
     private final DataClient data;
     private final NowPlayingStore nowPlaying;
     private final PlaylistSyncService playlistSync;
+    private final QueueLiveNotifier liveUpdates;
     private final Clock clock;
     private final long pollIntervalMs;
     private final Duration idleStop;
@@ -75,21 +77,30 @@ public class NowPlayingPoller {
     @Autowired
     public NowPlayingPoller(PartyPlaylistStore playlists, UserTokenService tokens, SpotifyUserClient spotify,
                             DataClient data, NowPlayingStore nowPlaying, PlaylistSyncService playlistSync,
+                            QueueLiveNotifier liveUpdates,
                             @Value("${partay.playback.poll-interval-ms:3000}") long pollIntervalMs,
                             @Value("${partay.playback.idle-stop-minutes:360}") long idleStopMinutes) {
-        this(playlists, tokens, spotify, data, nowPlaying, playlistSync, Clock.systemUTC(), pollIntervalMs,
-                Duration.ofMinutes(idleStopMinutes));
+        this(playlists, tokens, spotify, data, nowPlaying, playlistSync, liveUpdates, Clock.systemUTC(),
+                pollIntervalMs, Duration.ofMinutes(idleStopMinutes));
     }
 
     NowPlayingPoller(PartyPlaylistStore playlists, UserTokenService tokens, SpotifyUserClient spotify,
                      DataClient data, NowPlayingStore nowPlaying, PlaylistSyncService playlistSync, Clock clock,
                      long pollIntervalMs, Duration idleStop) {
+        this(playlists, tokens, spotify, data, nowPlaying, playlistSync, QueueLiveNotifier.NOOP, clock,
+                pollIntervalMs, idleStop);
+    }
+
+    NowPlayingPoller(PartyPlaylistStore playlists, UserTokenService tokens, SpotifyUserClient spotify,
+                     DataClient data, NowPlayingStore nowPlaying, PlaylistSyncService playlistSync,
+                     QueueLiveNotifier liveUpdates, Clock clock, long pollIntervalMs, Duration idleStop) {
         this.playlists = playlists;
         this.tokens = tokens;
         this.spotify = spotify;
         this.data = data;
         this.nowPlaying = nowPlaying;
         this.playlistSync = playlistSync;
+        this.liveUpdates = liveUpdates;
         this.clock = clock;
         this.pollIntervalMs = pollIntervalMs;
         this.idleStop = idleStop;
@@ -152,7 +163,7 @@ public class NowPlayingPoller {
             return;
         }
         if (isIdle(partyId, now)) {
-            nowPlaying.clear(partyId); // nobody watches this party: nothing stays locked
+            clearAndNotifyIfChanged(partyId); // nobody watches this party: nothing stays locked
             return;
         }
 
@@ -161,12 +172,13 @@ public class NowPlayingPoller {
         String playlistUri = "spotify:playlist:" + playlist.playlistId();
         if (current.isEmpty() || current.get().spotifyTrackId() == null
                 || !playlistUri.equals(current.get().contextUri())) {
-            nowPlaying.clear(partyId); // nothing plays from the party playlist: nothing stays locked
+            clearAndNotifyIfChanged(partyId); // nothing plays from the party playlist: nothing stays locked
             return;
         }
 
         SpotifyUserClient.CurrentlyPlaying playing = current.get();
         String trackId = playing.spotifyTrackId();
+        NowPlaying previous = nowPlaying.get(partyId).orElse(null);
         // The store first: the playlist sync reads it, and the status changes below end in a sync request.
         nowPlaying.put(partyId, new NowPlaying(trackId, playing.progressMs(), playing.isPlaying(), now));
         if (playing.isPlaying()) {
@@ -175,6 +187,8 @@ public class NowPlayingPoller {
         if (!trackId.equals(lastTrack.get(partyId))) {
             onTrackChanged(partyId, trackId);
             lastTrack.put(partyId, trackId); // after the status changes, so a failure is tried again at the next poll
+        } else if (previous == null || previous.isPlaying() != playing.isPlaying()) {
+            liveUpdates.notifyQueueChanged(partyId, null, "playback_state_changed");
         }
     }
 
@@ -197,6 +211,15 @@ public class NowPlayingPoller {
         }
         log.info("[T2] now playing in party {}: track {}", partyId, trackId);
         playlistSync.requestSync(partyId);
+        liveUpdates.notifyQueueChanged(partyId, null, "now_playing_changed");
+    }
+
+    private void clearAndNotifyIfChanged(long partyId) {
+        boolean hadPlaying = nowPlaying.get(partyId).isPresent();
+        nowPlaying.clear(partyId);
+        if (hadPlaying) {
+            liveUpdates.notifyQueueChanged(partyId, null, "now_playing_cleared");
+        }
     }
 
     /** True when the party had no queue activity and no playing song for the idle time. Starts the timer when it is new. */

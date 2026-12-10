@@ -11,6 +11,7 @@ import dk.via.partay.app.playlist.PartyPlaylist;
 import dk.via.partay.app.playlist.PlaylistSyncService;
 import dk.via.partay.app.spotify.SpotifyUserClient;
 import dk.via.partay.app.spotify.SpotifyUserClient.CurrentlyPlaying;
+import dk.via.partay.app.ws.QueueLiveNotifier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -391,5 +393,29 @@ class NowPlayingPollerTest {
         }
 
         verify(spotify, times(8)).currentlyPlaying(TOKEN);
+    }
+
+    @Test
+    void notifiesLiveUpdatesOnTrackChangePauseAndClear() {
+        QueueLiveNotifier liveUpdates = mock(QueueLiveNotifier.class);
+        NowPlayingPoller notifiedPoller = new NowPlayingPoller(
+                playlists, tokens, spotify, data, store, sync, liveUpdates, clock, 3000, Duration.ofMinutes(360));
+        when(data.listQueueItems(PARTY)).thenReturn(List.of(item(1, TRACK_A, "QUEUED")));
+
+        spotifyPlays(TRACK_A, true, PLAYLIST_URI);
+        notifiedPoller.pollParty(PARTY);
+        verify(liveUpdates, times(1)).notifyQueueChanged(PARTY, null, "now_playing_changed");
+
+        // Steady poll with same track & play state should not spam WebSockets.
+        notifiedPoller.pollParty(PARTY);
+        verify(liveUpdates, times(1)).notifyQueueChanged(anyLong(), isNull(), anyString());
+
+        spotifyPlays(TRACK_A, false, PLAYLIST_URI);
+        notifiedPoller.pollParty(PARTY);
+        verify(liveUpdates, times(1)).notifyQueueChanged(PARTY, null, "playback_state_changed");
+
+        when(spotify.currentlyPlaying(TOKEN)).thenReturn(Optional.empty());
+        notifiedPoller.pollParty(PARTY);
+        verify(liveUpdates, times(1)).notifyQueueChanged(PARTY, null, "now_playing_cleared");
     }
 }

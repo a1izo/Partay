@@ -1,8 +1,13 @@
 using System.Net;
+using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.JSInterop;
 using Partay.Client.Services;
 
@@ -105,7 +110,55 @@ guest.ClearSession();
 Check(guest.GuestId is null && guest.JoinCode is null && guest.Nickname is null && guest.PartyName is null
       && !guest.IsAnonymous && changes == 2, "guest session clear");
 
-Console.WriteLine("Guest API and session smoke tests passed.");
+// Live update WebSocket client & URI resolution tests.
+var httpConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+{
+    ["AppServerUrl"] = "http://localhost:8080/"
+}).Build();
+Check(QueueLiveUpdateService.ResolveWebSocketUri(httpConfig).ToString() == "ws://localhost:8080/ws/queue", "ws uri from http");
+
+var httpsConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+{
+    ["AppServerUrl"] = "https://partay.example.com/app/"
+}).Build();
+Check(QueueLiveUpdateService.ResolveWebSocketUri(httpsConfig).ToString() == "wss://partay.example.com/app/ws/queue", "wss uri from https");
+
+var wsAppBuilder = WebApplication.CreateBuilder();
+wsAppBuilder.WebHost.UseUrls("http://127.0.0.1:0");
+await using var wsApp = wsAppBuilder.Build();
+wsApp.UseWebSockets();
+var clientConnected = new TaskCompletionSource<WebSocket>(TaskCreationOptions.RunContinuationsAsynchronously);
+wsApp.Map("/ws/queue", async ctx =>
+{
+    if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
+    using var serverSocket = await ctx.WebSockets.AcceptWebSocketAsync();
+    clientConnected.TrySetResult(serverSocket);
+    var buf = new byte[64];
+    while (serverSocket.State == WebSocketState.Open)
+    {
+        var res = await serverSocket.ReceiveAsync(buf, CancellationToken.None);
+        if (res.MessageType == WebSocketMessageType.Close) break;
+    }
+});
+await wsApp.StartAsync();
+var serverUrl = wsApp.Urls.Single();
+var wsUri = new Uri(serverUrl.Replace("http://", "ws://") + "/ws/queue");
+
+using var liveService = new QueueLiveUpdateService(wsUri, NullLogger<QueueLiveUpdateService>.Instance);
+var receivedUpdate = new TaskCompletionSource<QueueUpdateEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+liveService.OnQueueChanged += evt => receivedUpdate.TrySetResult(evt);
+
+await liveService.StartAsync(CancellationToken.None);
+var connectedSocket = await clientConnected.Task.WaitAsync(TimeSpan.FromSeconds(3));
+var sw = System.Diagnostics.Stopwatch.StartNew();
+var payload = Encoding.UTF8.GetBytes("""{"type":"queue_updated","partyId":1,"joinCode":"AB1234","reason":"vote","timestampMs":12345}""");
+await connectedSocket.SendAsync(payload, WebSocketMessageType.Text, true, CancellationToken.None);
+var evt = await receivedUpdate.Task.WaitAsync(TimeSpan.FromSeconds(1));
+sw.Stop();
+Check(evt.JoinCode == "AB1234" && evt.Reason == "vote" && sw.ElapsedMilliseconds < 1000, "live websocket update received under 1s");
+await liveService.StopAsync(CancellationToken.None);
+
+Console.WriteLine("Guest API, session, and live WebSocket smoke tests passed.");
 
 static HttpResponseMessage Json(HttpStatusCode status, string body) => new(status)
 {

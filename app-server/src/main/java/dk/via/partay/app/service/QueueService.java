@@ -15,8 +15,10 @@ import dk.via.partay.app.playlist.PlaylistSyncService;
 import dk.via.partay.app.spotify.SpotifyClient;
 import dk.via.partay.app.spotify.TrackInfo;
 import dk.via.partay.app.trace.TraceRecorder;
+import dk.via.partay.app.ws.QueueLiveNotifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -37,10 +39,19 @@ public class QueueService {
     private final PartyPlaylistService playlists;
     private final PlaylistSyncService playlistSync;
     private final NowPlayingService nowPlaying;
+    private final QueueLiveNotifier liveUpdates;
 
     public QueueService(DataClient data, SpotifyClient spotify, PartyService parties,
                         Cache<String, TrackInfo> trackCache, TraceRecorder traces, PartyPlaylistService playlists,
                         PlaylistSyncService playlistSync, NowPlayingService nowPlaying) {
+        this(data, spotify, parties, trackCache, traces, playlists, playlistSync, nowPlaying, QueueLiveNotifier.NOOP);
+    }
+
+    @Autowired
+    public QueueService(DataClient data, SpotifyClient spotify, PartyService parties,
+                        Cache<String, TrackInfo> trackCache, TraceRecorder traces, PartyPlaylistService playlists,
+                        PlaylistSyncService playlistSync, NowPlayingService nowPlaying,
+                        QueueLiveNotifier liveUpdates) {
         this.data = data;
         this.spotify = spotify;
         this.parties = parties;
@@ -49,6 +60,7 @@ public class QueueService {
         this.playlists = playlists;
         this.playlistSync = playlistSync;
         this.nowPlaying = nowPlaying;
+        this.liveUpdates = liveUpdates;
     }
 
     /** @param items only the QUEUED songs, ranked. The song that plays now is not in the list. */
@@ -85,6 +97,7 @@ public class QueueService {
         }
         addToPlaylist(member.party().id(), trackId);
         requestPlaylistSync(member.party().id());
+        notifyLiveUpdate(member.party().id(), member.party().joinCode(), "song_added");
         return item;
     }
 
@@ -120,6 +133,7 @@ public class QueueService {
             data.upsertVote(itemId, member.guest().id(), value);
         }
         requestPlaylistSync(member.party().id());
+        notifyLiveUpdate(member.party().id(), member.party().joinCode(), "vote");
         return new Queue(member.party(),
                 QueueRanker.rank(QueueItemView.queued(items), data.listVotes(member.party().id()), member.guest().id()),
                 nowPlaying.view(member.party().id(), items).orElse(null));
@@ -132,6 +146,7 @@ public class QueueService {
      */
     public Queue getQueue(String joinCode, String guestId) {
         PartyView party = parties.getParty(joinCode);
+        liveUpdates.rememberParty(party.id(), party.joinCode());
         String me = guestId == null || guestId.isBlank() ? null : guestId.trim();
         List<QueueItemView> items = data.listQueueItems(party.id());
         return new Queue(party,
@@ -161,6 +176,7 @@ public class QueueService {
         }
         data.updateQueueItemStatus(party.id(), itemId, QueueItemView.REMOVED);
         removeFromPlaylist(party.id(), item.spotifyTrackId());
+        notifyLiveUpdate(party.id(), party.joinCode(), "song_removed");
         List<QueueItemView> items = data.listQueueItems(party.id());
         return new Queue(party,
                 QueueRanker.rank(QueueItemView.queued(items), data.listVotes(party.id()), null),
@@ -199,6 +215,15 @@ public class QueueService {
             playlistSync.requestSync(partyId);
         } catch (RuntimeException e) {
             log.warn("[T2] could not plan the playlist sync of party {}: {}", partyId, e.getMessage());
+        }
+    }
+
+    /** Broadcasts a queue change over WebSocket. Never breaks the queue operation. */
+    private void notifyLiveUpdate(long partyId, String joinCode, String reason) {
+        try {
+            liveUpdates.notifyQueueChanged(partyId, joinCode, reason);
+        } catch (RuntimeException e) {
+            log.warn("[T2] could not notify live queue update for party {}: {}", partyId, e.getMessage());
         }
     }
 }
