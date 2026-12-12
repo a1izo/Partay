@@ -1,5 +1,6 @@
 package dk.via.partay.data.grpc;
 
+import dk.via.partay.data.cache.RedisVoteStore;
 import dk.via.partay.grpc.*;
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
@@ -13,10 +14,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
 
 import java.util.UUID;
 
@@ -34,11 +38,22 @@ class PartayDataGrpcServiceIT {
     @ServiceConnection
     static MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.4");
 
+    @Container
+    @ServiceConnection(name = "redis")
+    static GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
+            .withExposedPorts(6379);
+
     @Autowired
     private PartayDataGrpcService service;
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+
+    @Autowired
+    private RedisVoteStore redisVotes;
 
     private Server server;
     private ManagedChannel channel;
@@ -183,6 +198,33 @@ class PartayDataGrpcServiceIT {
         StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> stub.upsertVote(
                 UpsertVoteRequest.newBuilder().setQueueItemId(item.getId()).setGuestId(party.getHost().getId()).setValue(5).build()));
         assertEquals(Status.Code.INVALID_ARGUMENT, e.getStatus().getCode());
+    }
+
+    @Test
+    void voteAndRemoveVoteInRedisKeepOneVotePerGuestPerSong() {
+        CreatePartyResponse party = createParty(newCode());
+        QueueItem item = addItem(party);
+        String hostId = party.getHost().getId();
+        String guestId = stub.createGuest(CreateGuestRequest.newBuilder()
+                .setPartyId(party.getParty().getId()).setNickname("Sofia").setRole(GuestRole.GUEST).build()).getId();
+
+        stub.upsertVote(UpsertVoteRequest.newBuilder().setQueueItemId(item.getId()).setGuestId(hostId).setValue(1).build());
+        stub.upsertVote(UpsertVoteRequest.newBuilder().setQueueItemId(item.getId()).setGuestId(hostId).setValue(1).build());
+        stub.upsertVote(UpsertVoteRequest.newBuilder().setQueueItemId(item.getId()).setGuestId(guestId).setValue(1).build());
+
+        assertEquals(2, countVotes(item.getId()));
+        assertEquals(2L, redisVotes.countVotes(item.getId()));
+        assertTrue(redisVotes.hasVoted(item.getId(), hostId));
+        assertTrue(redisVotes.hasVoted(item.getId(), guestId));
+        assertEquals(2L, redisTemplate.opsForSet().size(RedisVoteStore.voteKey(item.getId())));
+
+        assertTrue(stub.deleteVote(DeleteVoteRequest.newBuilder()
+                .setQueueItemId(item.getId()).setGuestId(hostId).build()).getDeleted());
+
+        assertEquals(1, countVotes(item.getId()));
+        assertEquals(1L, redisVotes.countVotes(item.getId()));
+        assertFalse(redisVotes.hasVoted(item.getId(), hostId));
+        assertTrue(redisVotes.hasVoted(item.getId(), guestId));
     }
 
     @Test

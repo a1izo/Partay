@@ -1,6 +1,8 @@
 @page "/queue"
+@implements IDisposable
 @inject PartayApiClient Api
 @inject GuestSessionService Guest
+@inject QueueLiveUpdateService LiveUpdates
 @inject NavigationManager Nav
 
 <PageTitle>Queue · Partay</PageTitle>
@@ -131,6 +133,9 @@
     private QueueSnapshot? snapshot;
     private bool loading;
     private bool voting;
+    private bool refreshing;
+    private bool refreshPending;
+    private bool disposed;
     private bool profileOpen;
     private bool focusProfile;
     private bool focusProfileButton;
@@ -146,6 +151,7 @@
             Nav.NavigateTo("/join", replace: true);
             return;
         }
+        LiveUpdates.OnQueueChanged += HandleLiveQueueUpdate;
         await LoadQueue();
     }
 
@@ -179,6 +185,59 @@
             snapshot = result.Value;
         }
         finally { loading = false; }
+    }
+
+    private void HandleLiveQueueUpdate(QueueUpdateEvent update)
+    {
+        if (disposed || string.IsNullOrWhiteSpace(Guest.JoinCode))
+        {
+            return;
+        }
+        if (!string.IsNullOrWhiteSpace(update.JoinCode)
+            && !string.Equals(update.JoinCode, Guest.JoinCode, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+        _ = InvokeAsync(RefreshFromLiveUpdateAsync);
+    }
+
+    private async Task RefreshFromLiveUpdateAsync()
+    {
+        if (disposed || string.IsNullOrWhiteSpace(Guest.JoinCode))
+        {
+            return;
+        }
+        if (refreshing)
+        {
+            refreshPending = true;
+            return;
+        }
+
+        refreshing = true;
+        try
+        {
+            do
+            {
+                refreshPending = false;
+                var result = await Api.GetQueueAsync(Guest.JoinCode);
+                if (!disposed && result.IsOk && result.Value is not null)
+                {
+                    snapshot = result.Value;
+                    error = null;
+                    StateHasChanged();
+                }
+            } while (refreshPending && !disposed);
+        }
+        finally
+        {
+            refreshing = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        LiveUpdates.OnQueueChanged -= HandleLiveQueueUpdate;
     }
 
     private async Task Vote(QueueEntry track)

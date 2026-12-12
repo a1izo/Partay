@@ -1,5 +1,6 @@
 package dk.via.partay.data.grpc;
 
+import dk.via.partay.data.cache.RedisVoteStore;
 import dk.via.partay.data.entity.GuestEntity;
 import dk.via.partay.data.entity.HostSpotifyEntity;
 import dk.via.partay.data.entity.PartyEntity;
@@ -45,18 +46,20 @@ public class PartayDataGrpcService extends PartayDataServiceGrpc.PartayDataServi
     private final QueueItemRepository queueItems;
     private final VoteRepository votes;
     private final HostSpotifyRepository hostSpotify;
+    private final RedisVoteStore redisVotes;
     private final DataSource dataSource;
     private final TransactionTemplate tx;
     private final TransactionTemplate readTx;
 
     public PartayDataGrpcService(PartyRepository parties, GuestRepository guests, QueueItemRepository queueItems,
-                                 VoteRepository votes, HostSpotifyRepository hostSpotify, DataSource dataSource,
-                                 PlatformTransactionManager txManager) {
+                                 VoteRepository votes, HostSpotifyRepository hostSpotify, RedisVoteStore redisVotes,
+                                 DataSource dataSource, PlatformTransactionManager txManager) {
         this.parties = parties;
         this.guests = guests;
         this.queueItems = queueItems;
         this.votes = votes;
         this.hostSpotify = hostSpotify;
+        this.redisVotes = redisVotes;
         this.dataSource = dataSource;
         this.tx = new TransactionTemplate(txManager);
         this.readTx = new TransactionTemplate(txManager);
@@ -179,7 +182,7 @@ public class PartayDataGrpcService extends PartayDataServiceGrpc.PartayDataServi
 
     @Override
     public void upsertVote(UpsertVoteRequest request, StreamObserver<Vote> observer) {
-        respond(observer, tx, () -> {
+        Vote vote = execute(observer, tx, () -> {
             if (request.getValue() != 1 && request.getValue() != -1) {
                 throw invalid("vote value must be -1 or 1, got " + request.getValue());
             }
@@ -194,13 +197,31 @@ public class PartayDataGrpcService extends PartayDataServiceGrpc.PartayDataServi
                     .map(ProtoMapper::toProto)
                     .orElseThrow(() -> Status.INTERNAL.withDescription("vote missing after upsert").asRuntimeException());
         });
+        if (vote == null) {
+            return;
+        }
+        // Write to MySQL first (committed above), then update the per-song Redis Set.
+        if (vote.getValue() == 1) {
+            redisVotes.addVote(request.getQueueItemId(), request.getGuestId());
+        } else {
+            redisVotes.removeVote(request.getQueueItemId(), request.getGuestId());
+        }
+        observer.onNext(vote);
+        observer.onCompleted();
     }
 
     @Override
     public void deleteVote(DeleteVoteRequest request, StreamObserver<DeleteVoteResponse> observer) {
-        respond(observer, tx, () -> DeleteVoteResponse.newBuilder()
+        DeleteVoteResponse response = execute(observer, tx, () -> DeleteVoteResponse.newBuilder()
                 .setDeleted(votes.deleteVote(request.getQueueItemId(), request.getGuestId()) > 0)
                 .build());
+        if (response == null) {
+            return;
+        }
+        // Remove from MySQL first (committed above), then remove from the per-song Redis Set.
+        redisVotes.removeVote(request.getQueueItemId(), request.getGuestId());
+        observer.onNext(response);
+        observer.onCompleted();
     }
 
     @Override
@@ -213,27 +234,32 @@ public class PartayDataGrpcService extends PartayDataServiceGrpc.PartayDataServi
     // --- helpers ---
 
     private static <T> void respond(StreamObserver<T> observer, TransactionTemplate template, Supplier<T> work) {
-        T result;
+        T result = execute(observer, template, work);
+        if (result != null) {
+            observer.onNext(result);
+            observer.onCompleted();
+        }
+    }
+
+    private static <T> T execute(StreamObserver<T> observer, TransactionTemplate template, Supplier<T> work) {
         try {
-            result = template.execute(status -> work.get());
+            return template.execute(status -> work.get());
         } catch (StatusRuntimeException e) {
             observer.onError(e);
-            return;
+            return null;
         } catch (DataIntegrityViolationException e) {
             String detail = e.getMostSpecificCause().getMessage();
             Status status = detail != null && detail.startsWith("Duplicate entry") ? Status.ALREADY_EXISTS : Status.INVALID_ARGUMENT;
             observer.onError(status.withDescription(detail).asRuntimeException());
-            return;
+            return null;
         } catch (IllegalArgumentException e) {
             observer.onError(Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
-            return;
+            return null;
         } catch (RuntimeException e) {
             observer.onError(Status.INTERNAL.withDescription(e.getClass().getSimpleName() + ": " + e.getMessage())
                     .asRuntimeException());
-            return;
+            return null;
         }
-        observer.onNext(result);
-        observer.onCompleted();
     }
 
     private static void require(String value, String field) {

@@ -8,6 +8,8 @@ import dk.via.partay.app.grpc.DataClient;
 import dk.via.partay.app.model.GuestView;
 import dk.via.partay.app.model.PartyRules;
 import dk.via.partay.app.model.PartyView;
+import dk.via.partay.app.ws.QueueLiveNotifier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
@@ -23,10 +25,17 @@ public class PartyService {
 
     private final DataClient data;
     private final JoinCodeGenerator codes;
+    private final QueueLiveNotifier liveUpdates;
 
     public PartyService(DataClient data, JoinCodeGenerator codes) {
+        this(data, codes, QueueLiveNotifier.NOOP);
+    }
+
+    @Autowired
+    public PartyService(DataClient data, JoinCodeGenerator codes, QueueLiveNotifier liveUpdates) {
         this.data = data;
         this.codes = codes;
+        this.liveUpdates = liveUpdates;
     }
 
     public record Member(PartyView party, GuestView guest) {
@@ -52,7 +61,9 @@ public class PartyService {
         String spotifyUserId = hostSpotifyUserId == null || hostSpotifyUserId.isBlank() ? null : hostSpotifyUserId.trim();
         for (int attempt = 1; ; attempt++) {
             try {
-                return data.createParty(codes.next(), name, hostNickname, rules, spotifyUserId);
+                DataClient.CreatedParty created = data.createParty(codes.next(), name, hostNickname, rules, spotifyUserId);
+                liveUpdates.rememberParty(created.party().id(), created.party().joinCode());
+                return created;
             } catch (ConflictException e) {
                 // The only unique key a new party can hit is the join code: try another one.
                 if (attempt == MAX_JOIN_CODE_ATTEMPTS) {
@@ -65,7 +76,9 @@ public class PartyService {
     public PartyView getParty(String joinCode) {
         String code = normalizeJoinCode(joinCode);
         try {
-            return data.getPartyByJoinCode(code);
+            PartyView party = data.getPartyByJoinCode(code);
+            liveUpdates.rememberParty(party.id(), party.joinCode());
+            return party;
         } catch (NotFoundException e) {
             throw new NotFoundException("No party with join code " + code);
         }
