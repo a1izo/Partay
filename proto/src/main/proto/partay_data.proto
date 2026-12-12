@@ -69,6 +69,7 @@ message QueueItem {
   string added_by_nickname = 9;
   int64 added_at_ms = 10;
   string status = 11;       // QUEUED, PLAYING, PLAYED or REMOVED
+  bool added_by_anonymous = 12;  // US9: the guest who added it stays anonymous to other guests
 }
 
 message Vote {
@@ -104,6 +105,7 @@ message CreateGuestRequest {
   int64 party_id = 1;
   string nickname = 2;
   GuestRole role = 3;
+  bool anonymous = 4;       // US9: hide the name from other guests
 }
 message GetGuestRequest { string guest_id = 1; }
 

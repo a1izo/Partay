@@ -76,8 +76,13 @@ public class DataClient {
     }
 
     public GuestView createGuest(long partyId, String nickname) {
+        return createGuest(partyId, nickname, false);
+    }
+
+    /** @param anonymous US9: the guest hides their name from the other guests */
+    public GuestView createGuest(long partyId, String nickname, boolean anonymous) {
         GuestView guest = guestView(call(s -> s.createGuest(CreateGuestRequest.newBuilder()
-                .setPartyId(partyId).setNickname(nickname).setRole(GuestRole.GUEST).build())));
+                .setPartyId(partyId).setNickname(nickname).setRole(GuestRole.GUEST).setAnonymous(anonymous).build())));
         cache.put(guestKey(guest.id()), guest);
         return guest;
     }
@@ -189,13 +194,13 @@ public class DataClient {
     private GuestView guestView(Guest g) {
         traces.rememberGuest(g.getId(), g.getNickname());
         return new GuestView(g.getId(), g.getPartyId(), g.getNickname(), g.getRole().name(),
-                Instant.ofEpochMilli(g.getJoinedAtMs()));
+                Instant.ofEpochMilli(g.getJoinedAtMs()), g.getAnonymous());
     }
 
     private static QueueItemView itemView(QueueItem q) {
         return new QueueItemView(q.getId(), q.getPartyId(), q.getSpotifyTrackId(), q.getTitle(), q.getArtist(),
                 q.getAlbum(), q.getDurationMs(), q.getAddedByGuestId(), q.getAddedByNickname(),
-                Instant.ofEpochMilli(q.getAddedAtMs()), q.getStatus());
+                Instant.ofEpochMilli(q.getAddedAtMs()), q.getStatus(), q.getAddedByAnonymous());
     }
 
     private static VoteView voteView(Vote v) {

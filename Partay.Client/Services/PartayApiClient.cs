@@ -41,7 +41,7 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
 
     /// <summary>
     /// UC2: joins the party as a guest. The App Server does not send the party name with the join, so the
-    /// client reads it from GET /api/parties/{joinCode} afterwards. Anonymous joining is US9 (Sprint 4).
+    /// client reads it from GET /api/parties/{joinCode} afterwards. The anonymous flag (US9) goes with the join.
     /// </summary>
     public async Task<ApiResult<GuestJoined>> JoinPartyAsync(string joinCode, JoinPartyRequest request)
     {
@@ -55,7 +55,7 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
         var party = await SendAsync<PartyCreated>(HttpMethod.Get, $"api/parties/{code}", null);
         var j = joined.Value;
         return ApiResult<GuestJoined>.Ok(new GuestJoined(j.GuestId, j.Nickname, party.Value?.Name, j.JoinCode,
-            party.Value?.Rules?.Theme));
+            party.Value?.Rules?.Theme, j.Anonymous));
     }
 
     /// <summary>UC3: searches Spotify through the App Server (GET /api/search).</summary>
@@ -227,9 +227,11 @@ public sealed record PartyCreated(long PartyId, string JoinCode, string Name, Gu
 public sealed record PlaylistInfo(string PlaylistId, string PlaylistUrl);
 
 // Guest pages: requests and App Server responses (web/dto in app-server).
-public sealed record JoinPartyRequest(string Nickname);
+/// <param name="Anonymous">US9: other guests see "Anonymous guest" on this guest's songs. The host still sees the name.</param>
+public sealed record JoinPartyRequest(string Nickname, bool Anonymous = false);
 
-public sealed record JoinPartyResponse(string GuestId, string Nickname, string Role, long PartyId, string JoinCode);
+public sealed record JoinPartyResponse(string GuestId, string Nickname, string Role, long PartyId, string JoinCode,
+    bool Anonymous = false);
 
 public sealed record SearchResponse(string? Query, bool Cached, long TookMs, IReadOnlyList<TrackResponse>? Tracks);
 
@@ -252,7 +254,8 @@ public sealed record NowPlayingResponse(string? SpotifyTrackId, string? Title, s
     int DurationMs, long ProgressMs, bool IsPlaying, long? QueueItemId, string? AddedByNickname, string? AlbumArtUrl);
 
 // View models the guest pages render.
-public sealed record GuestJoined(string GuestId, string Nickname, string? PartyName, string JoinCode, string? Theme);
+public sealed record GuestJoined(string GuestId, string Nickname, string? PartyName, string JoinCode, string? Theme,
+    bool Anonymous = false);
 
 public sealed record TrackSearchResult(string SpotifyTrackId, string Title, string Artist, string? AlbumArtUrl,
     bool Explicit = false);

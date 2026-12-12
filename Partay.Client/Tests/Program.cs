@@ -43,6 +43,20 @@ handler.Respond = request => Task.FromResult(Json(HttpStatusCode.NotFound, """{"
 var notJoined = await api.JoinPartyAsync("ZZZZZZ", new JoinPartyRequest("Sam"));
 Check(!notJoined.IsOk && notJoined.Error == "Party not found", "join error");
 
+// US9: the anonymous choice goes with the join and comes back on the guest.
+handler.Respond = async request =>
+{
+    if (request.Method == HttpMethod.Post)
+    {
+        using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+        Check(body.RootElement.GetProperty("anonymous").GetBoolean(), "anonymous flag sent");
+        return Json(HttpStatusCode.Created, """{"guestId":"guest-2","nickname":"Kim","role":"GUEST","partyId":7,"joinCode":"AB1234","anonymous":true}""");
+    }
+    return Json(HttpStatusCode.OK, """{"partyId":7,"joinCode":"AB1234","name":"Party","rules":{"theme":null,"explicitFilter":false,"songLimitPerGuest":3,"queueLocked":false}}""");
+};
+var hidden = await api.JoinPartyAsync("AB1234", new JoinPartyRequest("Kim", true));
+Check(hidden.IsOk && hidden.Value!.Anonymous, "anonymous join");
+
 handler.Respond = request =>
 {
     Check(request.Method == HttpMethod.Get && request.RequestUri!.PathAndQuery == "/api/search?q=A%26B%20song", "search route and encoding");

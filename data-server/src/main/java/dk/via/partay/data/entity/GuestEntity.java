@@ -51,6 +51,12 @@ public class GuestEntity implements Persistable<String> {
         this.joinedAt = joinedAt;
     }
 
+    /** US9: a guest who hides their name from the other guests. */
+    public GuestEntity(String id, long partyId, String nickname, Role role, Instant joinedAt, boolean anonymous) {
+        this(id, partyId, nickname, role, joinedAt);
+        this.anonymous = anonymous;
+    }
+
     @PostLoad
     @PostPersist
     void markNotNew() {

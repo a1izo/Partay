@@ -85,10 +85,16 @@ public class PartyService {
     }
 
     public Member join(String joinCode, String rawNickname) {
+        return join(joinCode, rawNickname, false);
+    }
+
+    /** @param anonymous US9: other guests see "Anonymous guest" on this guest's songs */
+    public Member join(String joinCode, String rawNickname, boolean anonymous) {
         String nickname = validNickname(rawNickname);
         PartyView party = getParty(joinCode);
         try {
-            return new Member(party, data.createGuest(party.id(), nickname));
+            return new Member(party, anonymous ? data.createGuest(party.id(), nickname, true)
+                    : data.createGuest(party.id(), nickname));
         } catch (ConflictException e) {
             throw new ConflictException("Nickname '" + nickname + "' is already taken in party " + party.joinCode());
         }

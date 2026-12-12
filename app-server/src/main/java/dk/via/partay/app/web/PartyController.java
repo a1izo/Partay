@@ -129,10 +129,13 @@ public class PartyController {
 
     @PostMapping("/{joinCode}/guests")
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Join a party with a nickname", description = "Returns the guestId to send as X-Guest-Id.")
+    @Operation(summary = "Join a party with a nickname", description = "Returns the guestId to send as X-Guest-Id. "
+            + "With anonymous true, other guests see \"Anonymous guest\" on this guest's songs (US9). The host still "
+            + "sees the nickname.")
     public JoinPartyResponse join(@PathVariable String joinCode, @Valid @RequestBody JoinPartyRequest request) {
-        PartyService.Member m = parties.join(joinCode, request.nickname());
+        PartyService.Member m = request.isAnonymous() ? parties.join(joinCode, request.nickname(), true)
+                : parties.join(joinCode, request.nickname());
         return new JoinPartyResponse(m.guest().id(), m.guest().nickname(), m.guest().role(), m.party().id(),
-                m.party().joinCode());
+                m.party().joinCode(), m.guest().anonymous());
     }
 }

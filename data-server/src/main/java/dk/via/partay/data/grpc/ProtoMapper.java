@@ -66,6 +66,7 @@ public final class ProtoMapper {
                 .setAddedByNickname(e.getAddedBy().getNickname())
                 .setAddedAtMs(e.getAddedAt().toEpochMilli())
                 .setStatus(e.getStatus().name())
+                .setAddedByAnonymous(e.getAddedBy().isAnonymous())
                 .build();
     }
 

@@ -116,6 +116,21 @@ public class PartyPlaylistService {
      * @throws dk.via.partay.app.error.UnauthorizedException host session unknown
      * @throws ForbiddenException                             the session is not the host of this party
      */
+    /**
+     * True when {@code hostSessionId} is the session that created this party. Does not ask Spotify and never
+     * throws: for reads that only decide what a viewer sees (US9).
+     */
+    public boolean isHostOfParty(long partyId, String hostSessionId) {
+        if (hostSessionId == null || hostSessionId.isBlank()) {
+            return false;
+        }
+        String owner = hosts.get(partyId);
+        if (owner == null) {
+            owner = store.find(partyId).map(PartyPlaylist::hostSessionId).orElse(null);
+        }
+        return owner != null && owner.equals(hostSessionId.trim());
+    }
+
     public void requireHostOfParty(long partyId, String hostSessionId) {
         requireHost(hostSessionId);
         String owner = hosts.get(partyId);

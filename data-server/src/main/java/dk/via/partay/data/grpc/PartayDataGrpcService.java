@@ -128,7 +128,8 @@ public class PartayDataGrpcService extends PartayDataServiceGrpc.PartayDataServi
                 throw notFound("party " + request.getPartyId() + " not found");
             }
             GuestEntity guest = guests.saveAndFlush(new GuestEntity(UUID.randomUUID().toString(),
-                    request.getPartyId(), request.getNickname(), role, now()));
+                    request.getPartyId(), request.getNickname(), role, now(),
+                    role == GuestEntity.Role.GUEST && request.getAnonymous()));
             return ProtoMapper.toProto(guest);
         });
     }

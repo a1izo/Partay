@@ -255,6 +255,65 @@ class PartayDataGrpcServiceIT {
                 .getItems(0).getStatus());
     }
 
+    // ---- S2-20 and US9: the guest fields -------------------------------------------------------------
+
+    @Test
+    void aGuestIsNotAnonymousOrBlockedByDefault() {
+        CreatePartyResponse party = createParty(newCode());
+        Guest guest = stub.createGuest(CreateGuestRequest.newBuilder()
+                .setPartyId(party.getParty().getId()).setNickname("Sam").setRole(GuestRole.GUEST).build());
+
+        assertFalse(guest.getAnonymous());
+        assertFalse(guest.getBlocked());
+        assertFalse(party.getHost().getAnonymous());
+        assertTrue(guest.getJoinedAtMs() > 0);
+    }
+
+    @Test
+    void anAnonymousGuestIsStoredAndTheirSongsCarryTheFlag() {
+        CreatePartyResponse party = createParty(newCode());
+        long partyId = party.getParty().getId();
+        Guest kim = stub.createGuest(CreateGuestRequest.newBuilder()
+                .setPartyId(partyId).setNickname("Kim").setRole(GuestRole.GUEST).setAnonymous(true).build());
+
+        assertTrue(kim.getAnonymous());
+        assertTrue(stub.getGuest(GetGuestRequest.newBuilder().setGuestId(kim.getId()).build()).getAnonymous());
+        assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT anonymous FROM guest WHERE id = ?", Boolean.class, kim.getId()));
+
+        QueueItem item = stub.addQueueItem(AddQueueItemRequest.newBuilder()
+                .setPartyId(partyId).setSpotifyTrackId("0VjIjW4GlUZAMYd2vXMi3c")
+                .setTitle("Levitating").setArtist("Dua Lipa").setAlbum("Future Nostalgia").setDurationMs(203064)
+                .setAddedByGuestId(kim.getId()).build());
+        assertEquals("Kim", item.getAddedByNickname()); // T3 keeps the name: T2 decides who sees it
+        assertTrue(item.getAddedByAnonymous());
+        assertTrue(stub.listQueueItems(ListQueueItemsRequest.newBuilder().setPartyId(partyId).build())
+                .getItems(0).getAddedByAnonymous());
+        assertFalse(addItem(party).getAddedByAnonymous());
+    }
+
+    @Test
+    void theHostCannotBeAnonymous() {
+        CreatePartyResponse party = createParty(newCode());
+        Guest host = stub.createGuest(CreateGuestRequest.newBuilder()
+                .setPartyId(party.getParty().getId()).setNickname("Second host").setRole(GuestRole.HOST)
+                .setAnonymous(true).build());
+
+        assertFalse(host.getAnonymous());
+    }
+
+    @Test
+    void aNewQueueItemHasStatusQueuedAndKeepsItsSongData() {
+        CreatePartyResponse party = createParty(newCode());
+        QueueItem item = addItem(party);
+
+        assertEquals("QUEUED", item.getStatus());
+        assertEquals("0VjIjW4GlUZAMYd2vXMi3b", item.getSpotifyTrackId());
+        assertEquals("After Hours", item.getAlbum());
+        assertEquals(200040, item.getDurationMs());
+        assertEquals(party.getHost().getId(), item.getAddedByGuestId());
+        assertTrue(item.getAddedAtMs() > 0);
+    }
+
     private QueueItem addItem(CreatePartyResponse party) {
         QueueItem item = stub.addQueueItem(AddQueueItemRequest.newBuilder()
                 .setPartyId(party.getParty().getId()).setSpotifyTrackId("0VjIjW4GlUZAMYd2vXMi3b")
