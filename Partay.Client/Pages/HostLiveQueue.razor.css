@@ -1,0 +1,172 @@
+.host-queue {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+}
+
+.host-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.code {
+    letter-spacing: 0.12em;
+}
+
+.playlist-link {
+    margin: 0 0 12px;
+}
+
+.now-playing {
+    padding: 16px;
+    margin-bottom: 20px;
+}
+
+.playing-label {
+    margin: 0 0 12px;
+    color: var(--mint);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.playing-details {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.album-art {
+    width: 50px;
+    height: 50px;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--glass-strong);
+}
+
+.playing-art {
+    width: 70px;
+    height: 70px;
+    flex-shrink: 0;
+}
+
+.album-art img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.track-info {
+    min-width: 0;
+}
+
+.track-title, .track-artist {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.track-title {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.track-artist, .track-votes {
+    color: var(--ink-muted);
+    font-size: 12px;
+    margin-top: 3px;
+}
+
+.skip-note, .empty-message {
+    margin: 12px 0 0;
+}
+
+.section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.section-heading h2 {
+    margin: 0;
+    color: var(--ink-muted);
+}
+
+.refresh-button {
+    padding: 6px;
+    border: 0;
+    background: transparent;
+    color: var(--ink-muted);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.retry-button {
+    align-self: flex-start;
+    color: var(--ink);
+    text-decoration: underline;
+}
+
+.track-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.track-card {
+    display: grid;
+    grid-template-columns: 50px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 9px;
+    border-radius: 18px;
+}
+
+.remove-button {
+    width: 40px;
+    height: 40px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--glass-strong);
+    color: var(--ink);
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.remove-confirm, .remove-cancel {
+    padding: 6px 12px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.remove-confirm {
+    background: #ff9a78;
+    color: #2b1308;
+}
+
+.remove-cancel {
+    background: var(--glass-strong);
+    color: var(--ink);
+}
+
+.remove-button:disabled, .remove-confirm:disabled, .remove-cancel:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
