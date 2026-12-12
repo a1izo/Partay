@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject PartayApiClient Api
 @inject HostSessionService Host
+@inject QueueLiveUpdateService LiveUpdates
 @inject NavigationManager Nav
 
 @* Figma: Host 4 Live queue. US7 host controls: the host sees the ranked queue and removes a song (UC7).
@@ -111,11 +112,12 @@
 }
 
 @code {
-    private static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(10);
 
     private QueueSnapshot? snapshot;
     private bool loading;
     private bool removing;
+    private bool reloadPending;
     private long? confirmingId;
     private string? error;
     private System.Threading.Timer? timer;
@@ -129,15 +131,32 @@
             return;
         }
         await LoadQueue(false);
-        // The page stays up to date by asking again every few seconds. The guests' live updates over
-        // WebSocket are US5; the host page only needs to see new songs and votes.
+        // US5: the App Server pushes a change over WebSocket and the page reloads the queue at once.
+        // The timer is the fallback when the WebSocket is down.
+        LiveUpdates.OnQueueChanged += OnLiveUpdate;
         timer = new System.Threading.Timer(_ => _ = InvokeAsync(() => LoadQueue(true)), null, RefreshEvery, RefreshEvery);
+    }
+
+    private void OnLiveUpdate(QueueUpdateEvent update)
+    {
+        if (Host.Party is not { } party
+            || (!string.IsNullOrWhiteSpace(update.JoinCode)
+                && !string.Equals(update.JoinCode, party.JoinCode, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+        _ = InvokeAsync(() => LoadQueue(true));
     }
 
     /// <param name="quiet">A background refresh: no spinner state and no error when it fails once.</param>
     private async Task LoadQueue(bool quiet)
     {
-        if (loading || removing || Host.Party is not { } party)
+        if (loading || removing)
+        {
+            reloadPending = true; // a live update came in during a load: load once more after it
+            return;
+        }
+        if (Host.Party is not { } party)
         {
             return;
         }
@@ -164,6 +183,11 @@
         {
             loading = false;
             StateHasChanged();
+        }
+        if (reloadPending && !removing)
+        {
+            reloadPending = false;
+            await LoadQueue(true);
         }
     }
 
@@ -211,5 +235,9 @@
         }
     }
 
-    public void Dispose() => timer?.Dispose();
+    public void Dispose()
+    {
+        LiveUpdates.OnQueueChanged -= OnLiveUpdate;
+        timer?.Dispose();
+    }
 }
