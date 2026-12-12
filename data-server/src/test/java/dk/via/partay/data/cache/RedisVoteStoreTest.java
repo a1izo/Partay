@@ -68,4 +68,23 @@ class RedisVoteStoreTest {
         assertEquals(0L, store.countVotes(42L));
         assertEquals(Set.of(), store.getVoters(42L));
     }
+
+    @Test
+    void afterAFailureRedisIsSkippedForTheBackoffThenTriedAgain() {
+        long[] now = {0};
+        RedisVoteStore timed = new RedisVoteStore(redis, () -> now[0]);
+        when(setOps.add("votes:song:42", "guest-1")).thenThrow(new RuntimeException("redis down")).thenReturn(1L);
+
+        assertFalse(timed.addVote(42L, "guest-1"));
+        assertTrue(timed.isSkippingRedis());
+
+        now[0] += java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        assertFalse(timed.addVote(42L, "guest-1"));
+        verify(setOps, times(1)).add("votes:song:42", "guest-1"); // skipped, no second connect attempt
+
+        now[0] += RedisVoteStore.BACKOFF.toNanos();
+        assertFalse(timed.isSkippingRedis());
+        assertTrue(timed.addVote(42L, "guest-1"));
+        verify(setOps, times(2)).add("votes:song:42", "guest-1");
+    }
 }
