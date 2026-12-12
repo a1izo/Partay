@@ -1,10 +1,11 @@
 @inherits LayoutComponentBase
 @inject HostSessionService Host
+@inject GuestSessionService Guest
 @implements IDisposable
 
 @* 390 px phone shell. The background glows follow the party vibe; the Figma screens have no tab bar. *@
 <div class="viewport-wrapper">
-    <div class="phone-shell" style="@Vibes.CssVariables(Vibes.Find(Host.CurrentVibe))">
+    <div class="phone-shell" style="@Vibes.CssVariables(Vibes.Find(CurrentVibe))">
         <div class="glow glow-1"></div>
         <div class="glow glow-2"></div>
         <div class="glow glow-3"></div>
@@ -19,13 +20,21 @@
 </div>
 
 @code {
+    // US13: the host's own party first, then the party this guest joined, then the vibe the host is picking.
+    private string? CurrentVibe => Host.Party?.Vibe ?? Guest.Vibe ?? Host.PreviewVibe;
+
     protected override async Task OnInitializedAsync()
     {
         Host.OnChanged += OnHostChanged;
+        Guest.OnSessionChanged += OnHostChanged;
         await Host.LoadAsync();
     }
 
     private void OnHostChanged() => InvokeAsync(StateHasChanged);
 
-    public void Dispose() => Host.OnChanged -= OnHostChanged;
+    public void Dispose()
+    {
+        Host.OnChanged -= OnHostChanged;
+        Guest.OnSessionChanged -= OnHostChanged;
+    }
 }

@@ -8,16 +8,20 @@ public class GuestSessionService
     public string? PartyName { get; private set; }
     public bool IsAnonymous { get; private set; }
 
+    /// <summary>US13: the vibe the host picked (the party theme). Sets the background every guest sees.</summary>
+    public string? Vibe { get; private set; }
+
     public event Action? OnSessionChanged;
 
     public void SetSession(string joinCode, string guestId, string nickname, string? partyName = null,
-        bool isAnonymous = false)
+        bool isAnonymous = false, string? vibe = null)
     {
         JoinCode = joinCode;
         GuestId = guestId;
         Nickname = nickname;
         PartyName = partyName;
         IsAnonymous = isAnonymous;
+        Vibe = vibe;
         OnSessionChanged?.Invoke();
     }
 
@@ -28,6 +32,7 @@ public class GuestSessionService
         Nickname = null;
         PartyName = null;
         IsAnonymous = false;
+        Vibe = null;
         OnSessionChanged?.Invoke();
     }
 }

@@ -133,7 +133,8 @@
             }
 
             var joined = result.Value;
-            Guest.SetSession(joined.JoinCode, joined.GuestId, joined.Nickname, joined.PartyName, AnonymousJoinSupported && anonymous);
+            Guest.SetSession(joined.JoinCode, joined.GuestId, joined.Nickname, joined.PartyName, AnonymousJoinSupported && anonymous,
+                joined.Theme);
             Nav.NavigateTo("/search", replace: true);
         }
         finally

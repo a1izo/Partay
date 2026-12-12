@@ -33,8 +33,11 @@ handler.Respond = async request =>
 };
 var joined = await api.JoinPartyAsync("AB/C", new JoinPartyRequest("Sam"));
 Check(joined.IsOk && joined.Value?.GuestId == "guest-1" && joined.Value.PartyName == "Party" && joined.Value.Theme == "RAVE", "join response");
-guest.SetSession(joined.Value!.JoinCode, joined.Value.GuestId, joined.Value.Nickname, joined.Value.PartyName, false);
+guest.SetSession(joined.Value!.JoinCode, joined.Value.GuestId, joined.Value.Nickname, joined.Value.PartyName, false,
+    joined.Value.Theme);
 Check(guest.PartyName == "Party" && !guest.IsAnonymous && changes == 1, "guest session set");
+// US13: the guest sees the vibe the host picked.
+Check(guest.Vibe == "RAVE" && Vibes.Find(guest.Vibe).Name == "Rave" && Vibes.Find(null) == Vibes.Default, "party vibe for the guest");
 
 handler.Respond = request => Task.FromResult(Json(HttpStatusCode.NotFound, """{"detail":"Party not found"}"""));
 var notJoined = await api.JoinPartyAsync("ZZZZZZ", new JoinPartyRequest("Sam"));
@@ -108,7 +111,7 @@ Check(!queue.IsOk && queue.Error == "The App Server returned an unexpected respo
 
 guest.ClearSession();
 Check(guest.GuestId is null && guest.JoinCode is null && guest.Nickname is null && guest.PartyName is null
-      && !guest.IsAnonymous && changes == 2, "guest session clear");
+      && !guest.IsAnonymous && guest.Vibe is null && changes == 2, "guest session clear");
 
 // US14: the explicit flag reaches the search results.
 handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK,
