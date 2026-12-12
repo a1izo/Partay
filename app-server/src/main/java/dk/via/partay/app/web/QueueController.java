@@ -40,7 +40,11 @@ public class QueueController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Add a song by Spotify track ID",
-            description = "T2 fetches title, artist and duration from Spotify. The client sends only the ID.")
+            description = "T2 fetches title, artist and duration from Spotify. The client sends only the ID. "
+                    + "The party rules apply: a guest has at most songLimitPerGuest songs waiting at a time, and a "
+                    + "party with the explicit filter refuses explicit songs.")
+    @ApiResponse(responseCode = "400", description = "The song is explicit and the party has the explicit filter")
+    @ApiResponse(responseCode = "409", description = "The guest has used all their songs, or the song is already queued")
     public QueueItemAddedResponse add(
             @PathVariable String joinCode,
             @Parameter(in = ParameterIn.HEADER, name = GUEST_HEADER, required = true, description = "guestId from join")
@@ -54,12 +58,12 @@ public class QueueController {
     @GetMapping
     @Operation(summary = "Ranked queue",
             description = "Only songs that wait (status QUEUED), ordered by score, then time added. myVote is 0 without "
-                    + "X-Guest-Id. nowPlaying is the song that plays now from the party playlist, or null.")
+                    + "X-Guest-Id. With X-Guest-Id the answer also has songLimit and songsLeft for that guest. nowPlaying is the song that plays now from the party playlist, or null.")
     public QueueResponse get(
             @PathVariable String joinCode,
             @Parameter(in = ParameterIn.HEADER, name = GUEST_HEADER, description = "optional, fills myVote")
             @RequestHeader(value = GUEST_HEADER, required = false) String guestId) {
-        return toResponse(queue.getQueue(joinCode, guestId));
+        return toResponse(queue.getQueue(joinCode, guestId), guestId);
     }
 
     @PutMapping("/{itemId}/vote")
@@ -71,7 +75,7 @@ public class QueueController {
             @Parameter(in = ParameterIn.HEADER, name = GUEST_HEADER, required = true, description = "guestId from join")
             @RequestHeader(GUEST_HEADER) String guestId,
             @Valid @RequestBody VoteRequest request) {
-        return toResponse(queue.vote(joinCode, guestId, itemId, request.value()));
+        return toResponse(queue.vote(joinCode, guestId, itemId, request.value()), guestId);
     }
 
     @DeleteMapping("/{itemId}")
@@ -92,16 +96,23 @@ public class QueueController {
         if (hostSessionId == null || hostSessionId.isBlank()) {
             throw new UnauthorizedException("Header X-Host-Session is required");
         }
-        return toResponse(queue.removeSong(joinCode, hostSessionId, itemId));
+        return toResponse(queue.removeSong(joinCode, hostSessionId, itemId), null);
     }
 
-    private QueueResponse toResponse(QueueService.Queue q) {
+    /** @param guestId when given and a member of the party, the answer says how many songs this guest has left */
+    private QueueResponse toResponse(QueueService.Queue q, String guestId) {
+        Integer songLimit = null;
+        Integer songsLeft = null;
+        if (guestId != null && !guestId.isBlank()) {
+            songLimit = q.party().rules().songLimitPerGuest();
+            songsLeft = QueueService.songsLeft(q, guestId.trim());
+        }
         NowPlayingView n = q.nowPlaying();
         NowPlayingResponse nowPlaying = n == null ? null : new NowPlayingResponse(n.spotifyTrackId(), n.title(),
                 n.artist(), n.album(), n.durationMs(), n.progressMs(), n.isPlaying(), n.queueItemId(),
                 n.addedByNickname(), covers.coverFor(n.spotifyTrackId()));
         return new QueueResponse(q.party().joinCode(), q.party().name(),
-                q.items().stream().map(this::toEntry).toList(), nowPlaying);
+                q.items().stream().map(this::toEntry).toList(), nowPlaying, songLimit, songsLeft);
     }
 
     private QueueEntryResponse toEntry(RankedItem r) {

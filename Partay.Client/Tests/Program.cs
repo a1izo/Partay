@@ -105,6 +105,32 @@ guest.ClearSession();
 Check(guest.GuestId is null && guest.JoinCode is null && guest.Nickname is null && guest.PartyName is null
       && !guest.IsAnonymous && changes == 2, "guest session clear");
 
+// US14: the explicit flag reaches the search results.
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK,
+    """{"query":"x","cached":false,"tookMs":1,"tracks":[{"spotifyTrackId":"a","title":"Clean","artist":"A","album":"X","durationMs":1,"imageUrl":null,"explicit":false},{"spotifyTrackId":"b","title":"Rude","artist":"B","album":"X","durationMs":1,"imageUrl":null,"explicit":true}]}"""));
+var flagged = await api.SearchTracksAsync("xx");
+Check(flagged.IsOk && !flagged.Value![0].Explicit && flagged.Value[1].Explicit, "explicit flag in search results");
+
+// US8: the songs-left counter comes with the queue, and the party rules come from GET /api/parties/{code}.
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK,
+    """{"joinCode":"AB1234","partyName":"Party","items":[],"nowPlaying":null,"songLimit":3,"songsLeft":2}"""));
+var counter = await api.GetQueueAsync("AB1234");
+Check(counter.IsOk && counter.Value!.SongLimit == 3 && counter.Value.SongsLeft == 2, "songs left in the queue answer");
+
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK,
+    """{"joinCode":"AB1234","partyName":"Party","items":[],"nowPlaying":null}"""));
+var noCounter = await api.GetQueueAsync("AB1234");
+Check(noCounter.IsOk && noCounter.Value!.SongsLeft is null, "no counter without a guest");
+
+handler.Respond = request =>
+{
+    Check(request.RequestUri!.AbsolutePath == "/api/parties/AB1234", "party rules route");
+    return Task.FromResult(Json(HttpStatusCode.OK,
+        """{"partyId":7,"joinCode":"AB1234","name":"Party","createdAt":"2026-12-02T10:00:00Z","rules":{"theme":null,"explicitFilter":true,"songLimitPerGuest":2,"queueLocked":false}}"""));
+};
+var partyRules = await api.GetPartyRulesAsync("AB1234");
+Check(partyRules.IsOk && partyRules.Value!.ExplicitFilter && partyRules.Value.SongLimitPerGuest == 2, "party rules");
+
 Console.WriteLine("Guest API and session smoke tests passed.");
 
 static HttpResponseMessage Json(HttpStatusCode status, string body) => new(status)

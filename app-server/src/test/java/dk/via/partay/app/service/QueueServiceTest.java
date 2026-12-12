@@ -9,6 +9,7 @@ import dk.via.partay.app.error.NotFoundException;
 import dk.via.partay.app.error.UpstreamException;
 import dk.via.partay.app.grpc.DataClient;
 import dk.via.partay.app.model.GuestView;
+import dk.via.partay.app.model.PartyRules;
 import dk.via.partay.app.model.PartyView;
 import dk.via.partay.app.model.QueueItemView;
 import dk.via.partay.app.model.VoteView;
@@ -493,5 +494,109 @@ class QueueServiceTest {
         assertEquals(List.of(), queue.items());
         assertEquals(4L, queue.nowPlaying().queueItemId());
         verify(data).updateQueueItemStatus(1, 3, "REMOVED");
+    }
+
+    // ---- US8: song limit per guest -----------------------------------------------------------------------
+
+    private static QueueItemView waitingBy(long id, String guestId, String status) {
+        return new QueueItemView(id, 1, String.format("%022d", id), "Song " + id, "Artist", "Album", 180000, guestId,
+                "x", Instant.now(), status);
+    }
+
+    private static PartyView partyWith(PartyRules rules) {
+        return new PartyView(1, CODE, "Friday pre-drinks", Instant.now(), rules);
+    }
+
+    @Test
+    void addSongIsRefusedWhenTheGuestHasUsedAllTheirSongs() {
+        when(data.getPartyByJoinCode(CODE)).thenReturn(partyWith(new PartyRules(null, false, 2, false)));
+        when(data.listQueueItems(1)).thenReturn(List.of(waitingBy(1, SOFIA_ID, "QUEUED"), waitingBy(2, SOFIA_ID, "QUEUED")));
+
+        ConflictException e = assertThrows(ConflictException.class, () -> service.addSong(CODE, SOFIA_ID, TRACK_ID));
+
+        assertTrue(e.getMessage().contains("2 songs"));
+        verify(data, never()).addQueueItem(anyLong(), anyString(), anyString(), anyString(), anyString(), anyInt(), anyString());
+        verifyNoInteractions(spotify);
+    }
+
+    @Test
+    void addSongIsAllowedOneBelowTheLimit() {
+        when(data.getPartyByJoinCode(CODE)).thenReturn(partyWith(new PartyRules(null, false, 2, false)));
+        when(data.listQueueItems(1)).thenReturn(List.of(waitingBy(1, SOFIA_ID, "QUEUED")));
+        trackCache.put(TRACK_ID, BLINDING);
+        when(data.addQueueItem(1, TRACK_ID, "Blinding Lights", "The Weeknd", "After Hours", 200040, SOFIA_ID))
+                .thenReturn(ITEM);
+
+        assertEquals(3, service.addSong(CODE, SOFIA_ID, TRACK_ID).id());
+    }
+
+    @Test
+    void songsThatPlayedWereRemovedOrPlayNowDoNotCountForTheLimit() {
+        when(data.getPartyByJoinCode(CODE)).thenReturn(partyWith(new PartyRules(null, false, 1, false)));
+        when(data.listQueueItems(1)).thenReturn(List.of(waitingBy(1, SOFIA_ID, "PLAYED"),
+                waitingBy(2, SOFIA_ID, "REMOVED"), waitingBy(3, SOFIA_ID, "PLAYING")));
+        trackCache.put(TRACK_ID, BLINDING);
+        when(data.addQueueItem(1, TRACK_ID, "Blinding Lights", "The Weeknd", "After Hours", 200040, SOFIA_ID))
+                .thenReturn(ITEM);
+
+        assertDoesNotThrow(() -> service.addSong(CODE, SOFIA_ID, TRACK_ID));
+    }
+
+    @Test
+    void theLimitIsPerGuest() {
+        when(data.getPartyByJoinCode(CODE)).thenReturn(partyWith(new PartyRules(null, false, 1, false)));
+        when(data.listQueueItems(1)).thenReturn(List.of(waitingBy(1, "1a250000-0000-0000-0000-000000000002", "QUEUED")));
+        trackCache.put(TRACK_ID, BLINDING);
+        when(data.addQueueItem(1, TRACK_ID, "Blinding Lights", "The Weeknd", "After Hours", 200040, SOFIA_ID))
+                .thenReturn(ITEM);
+
+        assertDoesNotThrow(() -> service.addSong(CODE, SOFIA_ID, TRACK_ID));
+    }
+
+    @Test
+    void songsLeftIsTheLimitMinusTheGuestsWaitingSongsAndNeverBelowZero() {
+        PartyView party = partyWith(new PartyRules(null, false, 3, false));
+        List<dk.via.partay.app.model.RankedItem> items = List.of(
+                new dk.via.partay.app.model.RankedItem(1, waitingBy(1, SOFIA_ID, "QUEUED"), 0, 0, 0, 0),
+                new dk.via.partay.app.model.RankedItem(2, waitingBy(2, "other", "QUEUED"), 0, 0, 0, 0));
+        assertEquals(2, QueueService.songsLeft(new QueueService.Queue(party, items), SOFIA_ID));
+
+        PartyView strict = partyWith(new PartyRules(null, false, 1, false));
+        assertEquals(0, QueueService.songsLeft(new QueueService.Queue(strict, items), SOFIA_ID));
+    }
+
+    // ---- US14: explicit filter ---------------------------------------------------------------------------
+
+    private static final TrackInfo EXPLICIT = new TrackInfo(TRACK_ID, "Lose Yourself", "Eminem", "8 Mile", 326466, null, true);
+
+    @Test
+    void explicitSongIsRefusedWhenThePartyHasTheFilter() {
+        when(data.getPartyByJoinCode(CODE)).thenReturn(partyWith(new PartyRules(null, true, 3, false)));
+        trackCache.put(TRACK_ID, EXPLICIT);
+
+        BadRequestException e = assertThrows(BadRequestException.class, () -> service.addSong(CODE, SOFIA_ID, TRACK_ID));
+
+        assertTrue(e.getMessage().contains("explicit"));
+        verify(data, never()).addQueueItem(anyLong(), anyString(), anyString(), anyString(), anyString(), anyInt(), anyString());
+        verifyNoInteractions(playlists);
+    }
+
+    @Test
+    void explicitSongIsAllowedWhenThePartyHasNoFilter() {
+        when(data.getPartyByJoinCode(CODE)).thenReturn(partyWith(new PartyRules(null, false, 3, false)));
+        trackCache.put(TRACK_ID, EXPLICIT);
+        when(data.addQueueItem(1, TRACK_ID, "Lose Yourself", "Eminem", "8 Mile", 326466, SOFIA_ID)).thenReturn(ITEM);
+
+        assertDoesNotThrow(() -> service.addSong(CODE, SOFIA_ID, TRACK_ID));
+    }
+
+    @Test
+    void cleanSongPassesTheFilter() {
+        when(data.getPartyByJoinCode(CODE)).thenReturn(partyWith(new PartyRules(null, true, 3, false)));
+        trackCache.put(TRACK_ID, BLINDING);
+        when(data.addQueueItem(1, TRACK_ID, "Blinding Lights", "The Weeknd", "After Hours", 200040, SOFIA_ID))
+                .thenReturn(ITEM);
+
+        assertDoesNotThrow(() -> service.addSong(CODE, SOFIA_ID, TRACK_ID));
     }
 }

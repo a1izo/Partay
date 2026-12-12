@@ -102,4 +102,26 @@ class QueueControllerTest {
 
         assertEquals("https://i.scdn.co/image/cover", r.items().get(0).albumArtUrl());
     }
+
+    @Test
+    void getWithAGuestIdSaysHowManySongsTheGuestHasLeft() {
+        String sofia = "9a7e0000-0000-0000-0000-000000000001";
+        when(queue.getQueue(CODE, sofia))
+                .thenReturn(new QueueService.Queue(PARTY, List.of(new RankedItem(1, ITEM, 0, 0, 0, 0))));
+
+        QueueResponse r = controller.get(CODE, sofia);
+
+        assertEquals(3, r.songLimit());
+        assertEquals(2, r.songsLeft());
+    }
+
+    @Test
+    void getWithoutAGuestIdLeavesTheSongCounterOut() {
+        when(queue.getQueue(CODE, null)).thenReturn(new QueueService.Queue(PARTY, List.of()));
+
+        QueueResponse r = controller.get(CODE, null);
+
+        assertNull(r.songLimit());
+        assertNull(r.songsLeft());
+    }
 }

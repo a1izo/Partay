@@ -66,6 +66,7 @@ public class QueueService {
             throw new BadRequestException("spotifyTrackId must be 22 letters or digits");
         }
         PartyService.Member member = parties.requireMember(joinCode, guestId);
+        requireSongsLeft(member);
 
         TrackInfo track = trackCache.getIfPresent(trackId);
         if (track != null) {
@@ -74,6 +75,9 @@ public class QueueService {
         } else {
             track = spotify.getTrack(trackId);
             trackCache.put(trackId, track);
+        }
+        if (member.party().rules().explicitFilter() && track.explicit()) {
+            throw new BadRequestException("This party does not allow explicit songs");
         }
 
         QueueItemView item;
@@ -86,6 +90,34 @@ public class QueueService {
         addToPlaylist(member.party().id(), trackId);
         requestPlaylistSync(member.party().id());
         return item;
+    }
+
+    /**
+     * US8: a guest has at most {@code songLimitPerGuest} songs waiting in the queue at a time. A song that plays,
+     * has played or was removed does not count, so the guest can add another one then.
+     *
+     * @throws ConflictException the guest has used all their songs
+     */
+    private void requireSongsLeft(PartyService.Member member) {
+        int limit = member.party().rules().songLimitPerGuest();
+        long waiting = QueueItemView.queued(data.listQueueItems(member.party().id())).stream()
+                .filter(i -> member.guest().id().equalsIgnoreCase(i.addedByGuestId()))
+                .count();
+        if (waiting >= limit) {
+            throw new ConflictException("You already have " + limit + (limit == 1 ? " song" : " songs")
+                    + " in the queue. Add another one when one of them has played.");
+        }
+    }
+
+    /**
+     * How many songs this guest can still add: the party limit minus their songs that wait in {@code queue}.
+     * Never below 0.
+     */
+    public static int songsLeft(Queue queue, String guestId) {
+        long waiting = queue.items().stream()
+                .filter(r -> guestId.equalsIgnoreCase(r.item().addedByGuestId()))
+                .count();
+        return (int) Math.max(0, queue.party().rules().songLimitPerGuest() - waiting);
     }
 
     /** The queue in Partay is the source of truth: a Spotify failure is logged and the queue item stays. */

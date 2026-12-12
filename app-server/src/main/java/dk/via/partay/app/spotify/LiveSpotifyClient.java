@@ -126,7 +126,8 @@ public class LiveSpotifyClient implements SpotifyClient {
             artists.add(a.path("name").asText());
         }
         return new TrackInfo(t.path("id").asText(), t.path("name").asText(), String.join(", ", artists),
-                t.path("album").path("name").asText(""), t.path("duration_ms").asInt(), coverUrl(t.path("album")));
+                t.path("album").path("name").asText(""), t.path("duration_ms").asInt(), coverUrl(t.path("album")),
+                t.path("explicit").asBoolean(false));
     }
 
     /**
