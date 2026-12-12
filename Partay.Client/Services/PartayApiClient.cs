@@ -134,8 +134,17 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
             ? new PlayingTrack(np.Title ?? "", np.Artist ?? "", np.AlbumArtUrl, np.AddedByNickname, np.ProgressMs,
                 np.DurationMs, np.IsPlaying)
             : null;
-        return ApiResult<QueueSnapshot>.Ok(new QueueSnapshot(playing, upNext, q.PartyName, q.SongLimit, q.SongsLeft));
+        return ApiResult<QueueSnapshot>.Ok(new QueueSnapshot(playing, upNext, q.PartyName, q.SongLimit, q.SongsLeft,
+            q.Ended == true));
     }
+
+    /// <summary>
+    /// US12 (Figma Host 5): the host ends the party and keeps or removes the Spotify playlist. Sends the host
+    /// session. Ending twice answers the same.
+    /// </summary>
+    public Task<ApiResult<PartyEnded>> EndPartyAsync(string joinCode, bool keepPlaylist) =>
+        SendAsync<PartyEnded>(HttpMethod.Post, $"api/parties/{Uri.EscapeDataString(joinCode)}/end",
+            new EndPartyRequest(keepPlaylist));
 
     private async Task<ApiResult<T>> SendAsync<T>(HttpMethod method, string path, object? body,
         Func<HttpResponseMessage, Task<T?>>? readResponse = null)
@@ -226,6 +235,12 @@ public sealed record PartyCreated(long PartyId, string JoinCode, string Name, Gu
 
 public sealed record PlaylistInfo(string PlaylistId, string PlaylistUrl);
 
+public sealed record EndPartyRequest(bool KeepPlaylist);
+
+/// <param name="PlaylistRemoved">False with KeepPlaylist false means Spotify failed: the host removes it in the Spotify app.</param>
+public sealed record PartyEnded(string JoinCode, DateTimeOffset? EndedAt, bool PlaylistKept, bool PlaylistRemoved,
+    string? PlaylistUrl, int SongsPlayed);
+
 // Guest pages: requests and App Server responses (web/dto in app-server).
 /// <param name="Anonymous">US9: other guests see "Anonymous guest" on this guest's songs. The host still sees the name.</param>
 public sealed record JoinPartyRequest(string Nickname, bool Anonymous = false);
@@ -245,7 +260,7 @@ public sealed record QueuedTrack(long ItemId, string SpotifyTrackId, string Titl
 public sealed record VoteRequest(int Value);
 
 public sealed record QueueResponse(string? JoinCode, string? PartyName, IReadOnlyList<QueueEntryResponse>? Items,
-    NowPlayingResponse? NowPlaying, int? SongLimit = null, int? SongsLeft = null);
+    NowPlayingResponse? NowPlaying, int? SongLimit = null, int? SongsLeft = null, bool? Ended = null);
 
 public sealed record QueueEntryResponse(int Position, long ItemId, string SpotifyTrackId, string Title, string Artist,
     string? Album, string? AddedBy, int Score, int Upvotes, int Downvotes, int MyVote, int DurationMs, string? Status, string? AlbumArtUrl);
@@ -261,8 +276,9 @@ public sealed record TrackSearchResult(string SpotifyTrackId, string Title, stri
     bool Explicit = false);
 
 /// <param name="SongsLeft">How many songs this guest can still add (US8). Null when the App Server did not say.</param>
+/// <param name="Ended">US12: the host ended the party. Guests can read the queue but not add or vote.</param>
 public sealed record QueueSnapshot(PlayingTrack? NowPlaying, IReadOnlyList<QueueEntry> UpNext, string? PartyName,
-    int? SongLimit = null, int? SongsLeft = null);
+    int? SongLimit = null, int? SongsLeft = null, bool Ended = false);
 
 public sealed record PlayingTrack(string Title, string Artist, string? AlbumArtUrl, string? AddedBy,
     long? PositionMs, long? DurationMs, bool IsPlaying);

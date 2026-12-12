@@ -8,7 +8,10 @@ import dk.via.partay.app.model.PartyView;
 import dk.via.partay.app.playlist.PartyPlaylist;
 import dk.via.partay.app.playlist.PartyPlaylistService;
 import dk.via.partay.app.service.PartyService;
+import dk.via.partay.app.service.EndPartyService;
 import dk.via.partay.app.web.dto.CreatePartyRequest;
+import dk.via.partay.app.web.dto.EndPartyRequest;
+import dk.via.partay.app.web.dto.EndPartyResponse;
 import dk.via.partay.app.web.dto.GuestSummary;
 import dk.via.partay.app.web.dto.JoinPartyRequest;
 import dk.via.partay.app.web.dto.JoinPartyResponse;
@@ -21,6 +24,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -33,10 +37,17 @@ public class PartyController {
 
     private final PartyService parties;
     private final PartyPlaylistService playlists;
+    private final EndPartyService endings;
 
     public PartyController(PartyService parties, PartyPlaylistService playlists) {
+        this(parties, playlists, null);
+    }
+
+    @Autowired
+    public PartyController(PartyService parties, PartyPlaylistService playlists, EndPartyService endings) {
         this.parties = parties;
         this.playlists = playlists;
+        this.endings = endings;
     }
 
     @PostMapping
@@ -85,7 +96,31 @@ public class PartyController {
             + "The response carries the party rules.")
     public PartyResponse get(@PathVariable String joinCode) {
         PartyView p = parties.getParty(joinCode);
-        return new PartyResponse(p.id(), p.joinCode(), p.name(), p.createdAt(), null, null, null, p.rules());
+        return new PartyResponse(p.id(), p.joinCode(), p.name(), p.createdAt(), null, null, null, p.rules(),
+                p.endedAt());
+    }
+
+    @PostMapping("/{joinCode}/end")
+    @Operation(summary = "End the party (host only)",
+            description = "US12, Figma Host 5. Closes the party: nobody can join, add or vote after this (409), "
+                    + "the queue can still be read and has ended true. keepPlaylist false removes the playlist "
+                    + "from the host's Spotify account. A Spotify failure does not stop the end: playlistRemoved "
+                    + "is then false. Ending a party that has ended already answers 200 again.")
+    @ApiResponse(responseCode = "401", description = "Missing or unknown host session")
+    @ApiResponse(responseCode = "403", description = "The session is not the host of this party")
+    @ApiResponse(responseCode = "404", description = "No party with this join code")
+    public EndPartyResponse end(
+            @PathVariable String joinCode,
+            @RequestBody(required = false) EndPartyRequest request,
+            @Parameter(description = "hostSessionId from the Spotify login")
+            @RequestHeader(value = "X-Host-Session", required = false) String hostSessionId) {
+        if (hostSessionId == null || hostSessionId.isBlank()) {
+            throw new UnauthorizedException("Header X-Host-Session is required");
+        }
+        boolean keep = request == null || request.keepPlaylist();
+        EndPartyService.Result r = endings.end(joinCode, hostSessionId.trim(), keep);
+        return new EndPartyResponse(r.party().joinCode(), r.endedAt(), r.playlistKept(), r.playlistRemoved(),
+                r.playlistUrl(), r.songsPlayed());
     }
 
     @GetMapping("/{joinCode}/playlist")

@@ -65,6 +65,13 @@ public class DataClient {
         return created;
     }
 
+    /** US12: ends the party. The cached party is replaced, so every App Server sees the end at once. */
+    public PartyView endParty(long partyId) {
+        PartyView party = partyView(call(s -> s.endParty(EndPartyRequest.newBuilder().setPartyId(partyId).build())));
+        cache.put(partyKey(party.joinCode()), party);
+        return party;
+    }
+
     public PartyView getPartyByJoinCode(String joinCode) {
         PartyView cached = cache.get(partyKey(joinCode), PartyView.class);
         if (cached != null) {
@@ -174,7 +181,8 @@ public class DataClient {
 
     private static PartyView partyView(Party p) {
         PartyRules rules = p.hasRules() ? rulesView(p.getRules()) : PartyRules.defaults();
-        return new PartyView(p.getId(), p.getJoinCode(), p.getName(), Instant.ofEpochMilli(p.getCreatedAtMs()), rules);
+        return new PartyView(p.getId(), p.getJoinCode(), p.getName(), Instant.ofEpochMilli(p.getCreatedAtMs()), rules,
+                p.getEndedAtMs() == 0 ? null : Instant.ofEpochMilli(p.getEndedAtMs()));
     }
 
     private static PartyRules rulesView(dk.via.partay.grpc.PartyRules r) {

@@ -171,6 +171,26 @@ handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.Forbidden, """{"detai
 var notHost = await api.RemoveTrackAsync("AB1234", 42);
 Check(!notHost.IsOk && notHost.Status == HttpStatusCode.Forbidden, "remove by a non-host is a 403");
 
+// US12: the host ends the party, the queue then says it ended.
+handler.Respond = async request =>
+{
+    Check(request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/parties/AB1234/end", "end route");
+    using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+    Check(!body.RootElement.GetProperty("keepPlaylist").GetBoolean(), "end sends the playlist choice");
+    return Json(HttpStatusCode.OK, """{"joinCode":"AB1234","endedAt":"2026-12-12T22:00:00Z","playlistKept":false,"playlistRemoved":true,"playlistUrl":null,"songsPlayed":12}""");
+};
+var partyEnded = await api.EndPartyAsync("AB1234", keepPlaylist: false);
+Check(partyEnded.IsOk && partyEnded.Value!.PlaylistRemoved && partyEnded.Value.SongsPlayed == 12, "end party answer");
+
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK,
+    """{"joinCode":"AB1234","partyName":"Party","items":[],"nowPlaying":null,"ended":true}"""));
+var endedQueue = await api.GetQueueAsync("AB1234");
+Check(endedQueue.IsOk && endedQueue.Value!.Ended, "queue says the party ended");
+
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.Conflict, """{"detail":"This party has ended"}"""));
+var lateAdd = await api.AddTrackAsync("AB1234", new AddTrackRequest("0VjIjW4GlUZAMYd2vXMi3b"));
+Check(!lateAdd.IsOk && lateAdd.Error == "This party has ended", "no adds after the end");
+
 
 // Live update WebSocket client & URI resolution tests.
 var httpConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

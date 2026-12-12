@@ -92,6 +92,7 @@ public class PartyService {
     public Member join(String joinCode, String rawNickname, boolean anonymous) {
         String nickname = validNickname(rawNickname);
         PartyView party = getParty(joinCode);
+        requireRunning(party);
         try {
             return new Member(party, anonymous ? data.createGuest(party.id(), nickname, true)
                     : data.createGuest(party.id(), nickname));
@@ -116,8 +117,23 @@ public class PartyService {
         if (guest.partyId() != party.id()) {
             throw new ForbiddenException("Guest is not part of this party");
         }
+        requireRunning(party);
         return new Member(party, guest);
     }
+
+    /**
+     * US12: after the host ends the party nobody joins, adds or votes. The queue can still be read.
+     *
+     * @throws ConflictException the party has ended
+     */
+    public static void requireRunning(PartyView party) {
+        if (party.ended()) {
+            throw new ConflictException(PARTY_ENDED);
+        }
+    }
+
+    /** The answer a guest gets when the party has ended. */
+    public static final String PARTY_ENDED = "This party has ended";
 
     static String normalizeJoinCode(String joinCode) {
         return trim(joinCode).toUpperCase(Locale.ROOT);

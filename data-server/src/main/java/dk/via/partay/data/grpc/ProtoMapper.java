@@ -24,6 +24,7 @@ public final class ProtoMapper {
                 .setName(e.getName())
                 .setCreatedAtMs(e.getCreatedAt().toEpochMilli())
                 .setRules(toProto(e.getRules()))
+                .setEndedAtMs(e.getEndedAt() == null ? 0 : e.getEndedAt().toEpochMilli())
                 .build();
     }
 

@@ -120,6 +120,16 @@ public class PartayDataGrpcService extends PartayDataServiceGrpc.PartayDataServi
     }
 
     @Override
+    public void endParty(EndPartyRequest request, StreamObserver<Party> observer) {
+        respond(observer, tx, () -> {
+            PartyEntity party = parties.findById(request.getPartyId())
+                    .orElseThrow(() -> notFound("party " + request.getPartyId() + " not found"));
+            party.end(now());
+            return ProtoMapper.toProto(parties.saveAndFlush(party));
+        });
+    }
+
+    @Override
     public void createGuest(CreateGuestRequest request, StreamObserver<Guest> observer) {
         respond(observer, tx, () -> {
             require(request.getNickname(), "nickname");

@@ -141,7 +141,8 @@ public class QueueController {
                 Anonymity.nameFor(n.addedByNickname(), n.addedByAnonymous(), n.addedByGuestId(), guestId, host),
                 covers.coverFor(n.spotifyTrackId()));
         return new QueueResponse(q.party().joinCode(), q.party().name(),
-                q.items().stream().map(r -> toEntry(r, guestId, host)).toList(), nowPlaying, songLimit, songsLeft);
+                q.items().stream().map(r -> toEntry(r, guestId, host)).toList(), nowPlaying, songLimit, songsLeft,
+                q.party().ended() ? Boolean.TRUE : null);
     }
 
     private QueueEntryResponse toEntry(RankedItem r, String viewerGuestId, boolean host) {

@@ -314,6 +314,30 @@ class PartayDataGrpcServiceIT {
         assertTrue(item.getAddedAtMs() > 0);
     }
 
+    // ---- US12: end the party ---------------------------------------------------------------------------
+
+    @Test
+    void aPartyRunsUntilItIsEndedAndKeepsTheFirstEndTime() {
+        String code = newCode();
+        CreatePartyResponse created = createParty(code);
+        assertEquals(0, created.getParty().getEndedAtMs());
+
+        Party ended = stub.endParty(EndPartyRequest.newBuilder().setPartyId(created.getParty().getId()).build());
+        assertTrue(ended.getEndedAtMs() > 0);
+        assertEquals(ended.getEndedAtMs(),
+                stub.getPartyByJoinCode(GetPartyByJoinCodeRequest.newBuilder().setJoinCode(code).build()).getEndedAtMs());
+
+        Party again = stub.endParty(EndPartyRequest.newBuilder().setPartyId(created.getParty().getId()).build());
+        assertEquals(ended.getEndedAtMs(), again.getEndedAtMs());
+    }
+
+    @Test
+    void endingAnUnknownPartyIsNotFound() {
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class,
+                () -> stub.endParty(EndPartyRequest.newBuilder().setPartyId(-1).build()));
+        assertEquals(Status.Code.NOT_FOUND, e.getStatus().getCode());
+    }
+
     private QueueItem addItem(CreatePartyResponse party) {
         QueueItem item = stub.addQueueItem(AddQueueItemRequest.newBuilder()
                 .setPartyId(party.getParty().getId()).setSpotifyTrackId("0VjIjW4GlUZAMYd2vXMi3b")

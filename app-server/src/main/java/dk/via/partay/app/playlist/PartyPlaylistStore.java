@@ -13,6 +13,9 @@ public interface PartyPlaylistStore {
 
     Optional<PartyPlaylist> find(long partyId);
 
+    /** Forgets the playlist of a party: the now-playing poller stops for it (US12). */
+    void remove(long partyId);
+
     /** The ids of all parties that have a playlist. */
     Set<Long> partyIds();
 }

@@ -22,6 +22,10 @@
     {
         <div class="notice notice-error" role="alert">@error</div>
     }
+    @if (snapshot?.Ended == true)
+    {
+        <div class="notice notice-warn" role="status">The host ended this party. Thanks for the music!</div>
+    }
 
     @if (loading)
     {
@@ -87,7 +91,7 @@
                             </div>
                             <button type="button" class="vote-button @(track.VotedByGuest ? "voted" : "")"
                                     aria-label="@(track.VotedByGuest ? "Remove vote for" : "Vote for") @track.Title"
-                                    aria-pressed="@track.VotedByGuest" disabled="@voting" @onclick="() => Vote(track)">
+                                    aria-pressed="@track.VotedByGuest" disabled="@(voting || snapshot.Ended)" @onclick="() => Vote(track)">
                                 <svg viewBox="0 0 32 30" aria-hidden="true"><path d="M16 28 3.8 16.3C-3.1 9.5 6.7-0.8 16 7.5 25.3-0.8 35.1 9.5 28.2 16.3Z" /></svg>
                                 <span>@track.VoteCount</span>
                             </button>
@@ -102,7 +106,10 @@
         <button type="button" class="refresh-button retry-button" @onclick="LoadQueue">Try again</button>
     }
 
-    <div class="queue-actions"><a class="btn btn-primary" href="search">+ Add a song</a></div>
+    @if (snapshot?.Ended != true)
+    {
+        <div class="queue-actions"><a class="btn btn-primary" href="search">+ Add a song</a></div>
+    }
 </div>
 
 @if (profileOpen)

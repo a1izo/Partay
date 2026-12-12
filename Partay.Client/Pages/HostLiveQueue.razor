@@ -17,7 +17,10 @@
                 <h1 class="title">@party.Name</h1>
                 <p class="subtitle">Join code <strong class="code">@party.JoinCode</strong></p>
             </div>
-            <a class="btn btn-ghost btn-small" href="host/code">Show code</a>
+            <div class="header-actions">
+                <a class="btn btn-ghost btn-small" href="host/code">Show code</a>
+                <a class="btn btn-ghost btn-small" href="host/end">End party</a>
+            </div>
         </header>
 
         @if (error is not null)

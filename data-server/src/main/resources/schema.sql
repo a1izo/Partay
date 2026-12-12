@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS party (
   explicit_filter       BOOLEAN      NOT NULL DEFAULT FALSE,
   song_limit_per_guest  INT          NOT NULL DEFAULT 3,
   queue_locked          BOOLEAN      NOT NULL DEFAULT FALSE,
+  ended_at              TIMESTAMP(3) NULL,
   CONSTRAINT uq_party_join_code UNIQUE (join_code),
   CONSTRAINT ck_party_song_limit CHECK (song_limit_per_guest BETWEEN 1 AND 10)
 );

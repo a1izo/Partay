@@ -116,6 +116,32 @@ public class PartyPlaylistService {
      * @throws dk.via.partay.app.error.UnauthorizedException host session unknown
      * @throws ForbiddenException                             the session is not the host of this party
      */
+    /** US12: the playlist of a party, if it has one. */
+    public java.util.Optional<PartyPlaylist> find(long partyId) {
+        return store.find(partyId);
+    }
+
+    /**
+     * US12: the party has ended. Removes the playlist from the host's library when the host asked for it, then
+     * forgets the playlist so nobody polls or syncs it again. Returns true when Spotify removed the playlist.
+     * A Spotify failure is logged and gives false: the party ends anyway.
+     */
+    public boolean endParty(long partyId, boolean removePlaylist) {
+        PartyPlaylist playlist = store.find(partyId).orElse(null);
+        store.remove(partyId);
+        if (playlist == null || !removePlaylist) {
+            return false;
+        }
+        try {
+            spotify.removePlaylistFromLibrary(tokens.accessToken(playlist.hostSessionId()), playlist.playlistId());
+            log.info("[T2] playlist {} of party {} removed from the host's library", playlist.playlistId(), partyId);
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("[T2] could not remove playlist {} of party {}: {}", playlist.playlistId(), partyId, e.getMessage());
+            return false;
+        }
+    }
+
     /**
      * True when {@code hostSessionId} is the session that created this party. Does not ask Spotify and never
      * throws: for reads that only decide what a viewer sees (US9).
