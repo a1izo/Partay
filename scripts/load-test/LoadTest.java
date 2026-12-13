@@ -46,7 +46,7 @@ public class LoadTest {
     private static final Pattern TRACK_ID = Pattern.compile("\"spotifyTrackId\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern ITEM_ID = Pattern.compile("\"itemId\"\\s*:\\s*(\\d+)");
     private static final Pattern UPVOTES = Pattern.compile("\"upvotes\"\\s*:\\s*(\\d+)");
-    private static final String[] QUERIES = {"love", "night", "dance", "the", "a", "e", "o", "i", "you", "me"};
+    private static final String[] QUERIES = {"love", "night", "dance", "the", "summer", "heart", "party", "girl", "you", "me"};
 
     private final String base;
     private final int guests;
