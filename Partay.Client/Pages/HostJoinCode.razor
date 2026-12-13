@@ -11,34 +11,35 @@
 
 @if (Host.Party is { } party)
 {
-    <h1 class="title">Your party is live</h1>
-    <p class="subtitle">Share the code with your guests.</p>
+    <div class="page">
+        <PageHeader Title="Your party is live" />
 
-    @if (party.PlaylistUrl is null)
-    {
-        <div class="notice notice-warn" role="status">
-            <span>@(retryError ?? "Spotify didn't make your party playlist. The party still works.")</span>
-            <button class="btn btn-ghost btn-small" disabled="@retrying" @onclick="RetryPlaylist">
-                @(retrying ? "Trying…" : "Try again")
-            </button>
+        @if (party.PlaylistUrl is null)
+        {
+            <div class="notice notice-warn" role="status">
+                <span>@(retryError ?? "Spotify didn't create the playlist.")</span>
+                <button class="btn btn-ghost btn-small" disabled="@retrying" @onclick="RetryPlaylist">
+                    @(retrying ? "Trying…" : "Try again")
+                </button>
+            </div>
+        }
+
+        <div class="card code-card">
+            <div class="section-label">Join code</div>
+            <div class="join-code" aria-label="Join code @string.Join(" ", party.JoinCode.ToCharArray())">@party.JoinCode</div>
+            <div class="qr" id="join-qr" role="img" aria-label="QR code that opens the join page"></div>
+            <div class="caption">Or scan to join</div>
         </div>
-    }
 
-    <div class="card code-card">
-        <div class="eyebrow muted">Join code</div>
-        <div class="join-code" aria-label="Join code @string.Join(" ", party.JoinCode.ToCharArray())">@party.JoinCode</div>
-        <div class="qr" id="join-qr" role="img" aria-label="QR code that opens the join page"></div>
-        <div class="caption">Or scan the QR code</div>
-    </div>
+        @if (shareNote is not null)
+        {
+            <p class="caption center" role="status">@shareNote</p>
+        }
 
-    @if (shareNote is not null)
-    {
-        <p class="caption center" role="status">@shareNote</p>
-    }
-
-    <div class="actions">
-        <a class="btn btn-primary" href="host/queue">Open the queue</a>
-        <button class="btn btn-glass" @onclick="Share">Share the code</button>
+        <div class="actions">
+            <a class="btn btn-primary" href="host/queue">Open the queue</a>
+            <button class="btn btn-glass" @onclick="Share">Share the code</button>
+        </div>
     </div>
 }
 
@@ -70,8 +71,8 @@
     {
         get
         {
-            var configured = Options.Value.GuestJoinBaseUrl;
-            var baseUrl = string.IsNullOrWhiteSpace(configured) ? Nav.BaseUri : configured;
+            // On localhost the QR code points at this PC's Wi-Fi address, so a phone can open it.
+            var baseUrl = LanAddress.GuestBaseUrl(Options.Value.GuestJoinBaseUrl, Nav.BaseUri);
             return $"{baseUrl.TrimEnd('/')}/join?code={Uri.EscapeDataString(Host.Party!.JoinCode)}";
         }
     }
@@ -90,7 +91,7 @@
             }
             else
             {
-                retryError = "Spotify still didn't make the playlist. Try again in a moment.";
+                retryError = "Still no playlist. Try again in a moment.";
             }
         }
         finally
@@ -106,7 +107,7 @@
             $"Join {party.Name} on Partay with the code {party.JoinCode}:", JoinUrl);
         shareNote = outcome switch
         {
-            "copied" => "Link copied. Paste it in your group chat.",
+            "copied" => "Link copied",
             "failed" => $"Couldn't share. The code is {party.JoinCode}.",
             _ => null,
         };

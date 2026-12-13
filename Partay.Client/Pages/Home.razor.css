@@ -1,9 +1,4 @@
-.home {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-}
-
+/* Figma: Host 1 Welcome. The hero is the only place that uses the serif. */
 .hero {
     margin-top: auto;
     padding-top: 120px;
@@ -19,9 +14,4 @@
 
 .headline em {
     font-style: italic;
-}
-
-.center {
-    text-align: center;
-    margin: 4px 0 0;
 }

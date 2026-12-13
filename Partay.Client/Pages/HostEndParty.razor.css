@@ -1,14 +1,15 @@
+/* Figma: Host 5 End party. */
 .end-choices {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    margin: 8px 0 20px;
     padding: 0;
     border: 0;
 }
 
 .end-choices legend {
-    margin-bottom: 8px;
+    margin-bottom: var(--space-2);
+    padding: 0;
 }
 
 .end-choice {
@@ -22,12 +23,12 @@
 }
 
 .end-choice.selected {
-    border-color: var(--mint);
+    border-color: var(--butter);
 }
 
 .end-choice input {
     margin-top: 4px;
-    accent-color: var(--mint);
+    accent-color: var(--butter);
 }
 
 .end-choice > span {
@@ -42,13 +43,8 @@
     align-items: flex-start;
     gap: 10px;
     padding: 16px;
-    margin: 12px 0 20px;
 }
 
 .end-card p {
     margin: 0;
-}
-
-.btn-danger {
-    background: #c2414b;
 }

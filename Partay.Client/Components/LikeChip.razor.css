@@ -1,0 +1,67 @@
+.like {
+    position: relative;
+    display: block;
+    flex-shrink: 0;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+}
+
+button.like {
+    cursor: pointer;
+}
+
+/* Figma: 44 px heart, the count sits in its widest part, a little above the box center */
+.like svg {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 42px;
+    height: 40px;
+    margin: -19px 0 0 -21px;
+    overflow: visible;
+    fill: rgba(255, 255, 255, 0.12);
+    stroke: var(--glass-edge);
+    stroke-width: 1.4;
+    transition: fill 0.2s ease, stroke 0.2s ease, transform 0.15s ease;
+}
+
+.like span {
+    position: absolute;
+    inset: 0 0 6px;
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.like.voted {
+    color: var(--on-butter);
+}
+
+.like.voted svg {
+    fill: var(--butter);
+    stroke: var(--butter);
+    animation: heart-pop 0.3s ease-out;
+}
+
+button.like:active svg {
+    transform: scale(0.88);
+    transform-origin: center;
+}
+
+button.like:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+@keyframes heart-pop {
+    0% { transform: scale(0.85); }
+    55% { transform: scale(1.18); }
+    100% { transform: scale(1); }
+}

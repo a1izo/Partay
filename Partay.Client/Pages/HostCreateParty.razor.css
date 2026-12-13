@@ -1,13 +1,14 @@
+/* Figma: Host 2 Create party. Vibe chips and the stepper are unique to this page. */
 .vibes {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: var(--space-2);
 }
 
 .vibe-chip {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
     height: 40px;
     padding: 0 14px 0 6px;
     border-radius: var(--radius-pill);
@@ -28,28 +29,6 @@
     width: 28px;
     height: 28px;
     border-radius: 50%;
-}
-
-.rules {
-    padding: 18px 16px;
-}
-
-.rule {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-}
-
-.rule-title {
-    font-weight: 600;
-    margin-bottom: 4px;
-}
-
-.divider {
-    height: 1px;
-    background: var(--glass-border);
-    margin: 16px 0;
 }
 
 .stepper {
@@ -86,34 +65,3 @@
     cursor: default;
 }
 
-.toggle {
-    width: 52px;
-    height: 30px;
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--glass-border);
-    background: var(--glass-strong);
-    position: relative;
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: background 0.2s ease;
-}
-
-.toggle .knob {
-    position: absolute;
-    top: 3px;
-    left: 3px;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: var(--ink);
-    transition: left 0.2s ease, background 0.2s ease;
-}
-
-.toggle.on {
-    background: var(--butter);
-}
-
-.toggle.on .knob {
-    left: 25px;
-    background: var(--on-butter);
-}

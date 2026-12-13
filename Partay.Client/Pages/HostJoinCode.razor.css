@@ -1,14 +1,12 @@
+/* Figma: Host 3 Join code. */
 .code-card {
     display: flex;
     flex-direction: column;
     align-items: center;
     text-align: center;
-    padding: 24px 16px 22px;
+    gap: var(--space-3);
+    padding: var(--space-5) var(--space-4);
     border-radius: var(--radius-lg);
-}
-
-.muted {
-    color: var(--ink-muted);
 }
 
 .join-code {
@@ -17,7 +15,6 @@
     line-height: 1.1;
     color: var(--butter);
     letter-spacing: 0.04em;
-    margin: 6px 0 16px;
     user-select: all;
 }
 
@@ -27,16 +24,10 @@
     padding: 14px;
     border-radius: var(--radius-md);
     background: var(--ink);
-    margin-bottom: 14px;
 }
 
 .qr ::deep svg {
     width: 100%;
     height: 100%;
     display: block;
-}
-
-.center {
-    text-align: center;
-    margin: 14px 0 0;
 }

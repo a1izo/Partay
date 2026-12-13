@@ -5,19 +5,17 @@
 
 <PageTitle>Join the party · Partay</PageTitle>
 
-<div class="guest-page join-page">
-    <div class="join-header">
-        <Wordmark />
-        <h1 class="title">Join the party</h1>
-        <p class="subtitle">Got a code? Type it in.</p>
-    </div>
+@* Figma: Guest 1 Join by code. *@
+<div class="page">
+    <Wordmark />
+    <PageHeader Title="Join the party" />
 
     @if (error is not null)
     {
         <div class="notice notice-error" role="alert">@error</div>
     }
 
-    <div class="field">
+    <div>
         <label class="sr-only" for="join-code">Party code</label>
         <div class="code-inputs @(codeMissing ? "invalid" : "")">
             @for (var i = 0; i < CodeLength; i++)
@@ -35,7 +33,7 @@
         }
     </div>
 
-    <div class="field">
+    <div>
         <label class="label" for="nickname">Your nickname</label>
         <input id="nickname" class="input @(nicknameMissing ? "invalid" : "")" maxlength="@MaxNicknameLength"
                placeholder="Pick a nickname" autocomplete="nickname" disabled="@busy" aria-invalid="@nicknameMissing"
@@ -49,16 +47,14 @@
 
     @if (AnonymousJoinSupported)
     {
-    <div class="card anonymous-card">
-        <div>
-            <div class="rule-title">Stay anonymous</div>
-            <div class="caption">Other guests won't see your name. The host still will.</div>
+    <div class="card setting-card">
+        <div class="setting">
+            <div class="setting-text">
+                <span class="rule-title">Stay anonymous</span>
+                <span class="caption">Only the host sees your name.</span>
+            </div>
+            <Switch Label="Stay anonymous" @bind-Checked="anonymous" Disabled="busy" />
         </div>
-        <button type="button" role="switch" aria-checked="@(anonymous ? "true" : "false")"
-                aria-label="Stay anonymous" class="toggle @(anonymous ? "on" : "")" disabled="@busy"
-                @onclick="() => anonymous = !anonymous">
-            <span class="knob"></span>
-        </button>
     </div>
     }
 

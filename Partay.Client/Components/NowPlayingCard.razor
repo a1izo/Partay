@@ -1,0 +1,99 @@
+@implements IDisposable
+@* Figma "Now playing": 28 px glass card, live label with equaliser, 72 px art, title 19/24, progress bar and times.
+   The time marker moves every second between updates from the App Server, so it follows the song live. *@
+<section class="now-playing" aria-labelledby="@headingId">
+    @if (Track is { } playing)
+    {
+        <h2 id="@headingId" class="live-label">
+            <span class="eq @(playing.IsPlaying ? "on" : "")" aria-hidden="true"><i></i><i></i><i></i></span>
+            @(playing.IsPlaying ? "Now playing" : "Paused")
+        </h2>
+        <div class="song">
+            <div class="art">
+                @if (!string.IsNullOrWhiteSpace(playing.AlbumArtUrl))
+                {
+                    <img src="@playing.AlbumArtUrl" alt="" />
+                }
+            </div>
+            <div class="meta">
+                <div class="song-title">@playing.Title</div>
+                <div class="song-sub">@TrackRow.ArtistLine(playing.Artist, playing.AddedBy)</div>
+            </div>
+        </div>
+        @if (playing.DurationMs is > 0)
+        {
+            var position = CurrentPositionMs(playing);
+            <div class="progress" role="progressbar" aria-label="Playback progress" aria-valuemin="0"
+                 aria-valuemax="@playing.DurationMs" aria-valuenow="@position" aria-valuetext="@FormatTime(position) of @FormatTime(playing.DurationMs)">
+                <span style="width: @Percent(position, playing.DurationMs.Value)%"></span>
+            </div>
+            <div class="times"><span>@FormatTime(position)</span><span>@FormatTime(playing.DurationMs)</span></div>
+        }
+        @if (Note is not null)
+        {
+            <p class="caption">@Note</p>
+        }
+    }
+    else
+    {
+        <h2 id="@headingId" class="live-label">Now playing</h2>
+        <p class="caption">@EmptyText</p>
+    }
+</section>
+
+@code {
+    [Parameter] public PlayingTrack? Track { get; set; }
+    [Parameter] public string EmptyText { get; set; } = "Nothing is playing right now.";
+    [Parameter] public string? Note { get; set; }
+
+    private readonly string headingId = "now-playing-" + Guid.NewGuid().ToString("N")[..8];
+    private System.Threading.Timer? ticker;
+    private long basePositionMs;
+    private DateTime baseAt;
+    private string? baseKey;
+
+    protected override void OnParametersSet()
+    {
+        // Restart the clock only when the App Server reports a new song or a new position. The same values
+        // again (the queue reloaded between two Spotify polls) keep the marker where it is, so it never jumps back.
+        var key = Track is null ? null : $"{Track.Title}|{Track.Artist}|{Track.PositionMs}|{Track.IsPlaying}";
+        if (key != baseKey)
+        {
+            baseKey = key;
+            basePositionMs = Track?.PositionMs ?? 0;
+            baseAt = DateTime.UtcNow;
+        }
+
+        var shouldTick = Track is { IsPlaying: true, DurationMs: > 0 };
+        if (shouldTick && ticker is null)
+        {
+            ticker = new System.Threading.Timer(_ => InvokeAsync(StateHasChanged), null, 1000, 1000);
+        }
+        else if (!shouldTick && ticker is not null)
+        {
+            ticker.Dispose();
+            ticker = null;
+        }
+    }
+
+    private long CurrentPositionMs(PlayingTrack playing)
+    {
+        var position = basePositionMs;
+        if (playing.IsPlaying)
+        {
+            position += (long)(DateTime.UtcNow - baseAt).TotalMilliseconds;
+        }
+        return Math.Clamp(position, 0, playing.DurationMs ?? position);
+    }
+
+    private static string Percent(long position, long duration) =>
+        (duration <= 0 ? 0 : Math.Clamp(position * 100.0 / duration, 0, 100)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string FormatTime(long? ms)
+    {
+        var t = TimeSpan.FromMilliseconds(Math.Max(0, ms ?? 0));
+        return t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : $"{(int)t.TotalMinutes}:{t.Seconds:00}";
+    }
+
+    public void Dispose() => ticker?.Dispose();
+}

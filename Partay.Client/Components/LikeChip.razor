@@ -1,0 +1,26 @@
+@* Figma "Vote chip": a 48 px heart with the count inside. Voted: filled butter heart.
+   With OnToggle it is a button (guests), without it only shows the count (host). *@
+@if (OnToggle.HasDelegate)
+{
+    <button type="button" class="like @(Voted ? "voted" : "")" aria-pressed="@(Voted ? "true" : "false")"
+            aria-label="@(Voted ? "Unlike" : "Like") @Song, @Count @(Count == 1 ? "like" : "likes")"
+            disabled="@Disabled" @onclick="OnToggle">
+        <svg viewBox="0 0 32 30" aria-hidden="true"><path d="M16 28 3.8 16.3C-3.1 9.5 6.7-0.8 16 7.5 25.3-0.8 35.1 9.5 28.2 16.3Z" /></svg>
+        <span>@Count</span>
+    </button>
+}
+else
+{
+    <span class="like @(Voted ? "voted" : "")" role="img" aria-label="@Count @(Count == 1 ? "like" : "likes")">
+        <svg viewBox="0 0 32 30" aria-hidden="true"><path d="M16 28 3.8 16.3C-3.1 9.5 6.7-0.8 16 7.5 25.3-0.8 35.1 9.5 28.2 16.3Z" /></svg>
+        <span>@Count</span>
+    </span>
+}
+
+@code {
+    [Parameter] public int Count { get; set; }
+    [Parameter] public bool Voted { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string Song { get; set; } = "this song";
+    [Parameter] public EventCallback OnToggle { get; set; }
+}

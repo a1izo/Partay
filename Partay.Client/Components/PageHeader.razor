@@ -1,0 +1,20 @@
+@* Figma "Header" (and "Header row" with a trailing button): title 38/40 Instrument Sans, subtitle 15/22 muted. *@
+<header class="page-header">
+    <div class="page-header-text">
+        <h1 class="title">@Title</h1>
+        @if (Subtitle is not null)
+        {
+            <p class="subtitle">@Subtitle</p>
+        }
+    </div>
+    @if (Trailing is not null)
+    {
+        <div class="page-header-trailing">@Trailing</div>
+    }
+</header>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? Subtitle { get; set; }
+    [Parameter] public RenderFragment? Trailing { get; set; }
+}

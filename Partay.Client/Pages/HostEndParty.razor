@@ -9,66 +9,72 @@
 
 @if (ended is { } done)
 {
-    <h1 class="title">The party is over</h1>
-    <p class="subtitle">@SongsText(done.SongsPlayed) Your guests can see that it ended.</p>
+    <div class="page">
+        <PageHeader Title="The party is over">
+            <Subtitle>@SongsText(done.SongsPlayed)</Subtitle>
+        </PageHeader>
 
-    <div class="card end-card" role="status">
-        @if (done.PlaylistKept && done.PlaylistUrl is not null)
-        {
-            <p>The playlist stays on your Spotify account.</p>
-            <a class="btn btn-ghost btn-small" href="@done.PlaylistUrl" target="_blank" rel="noopener">Open it in Spotify</a>
-        }
-        else if (done.PlaylistRemoved)
-        {
-            <p>The playlist was removed from your Spotify account.</p>
-        }
-        else if (!keepPlaylist)
-        {
-            <p>Spotify didn't remove the playlist. You can delete it in the Spotify app.</p>
-        }
-        else
-        {
-            <p>This party had no Spotify playlist.</p>
-        }
-    </div>
+        <div class="card end-card" role="status">
+            @if (done.PlaylistKept && done.PlaylistUrl is not null)
+            {
+                <p>The playlist stays on your Spotify account.</p>
+                <a class="btn btn-ghost btn-small" href="@done.PlaylistUrl" target="_blank" rel="noopener">Open it in Spotify</a>
+            }
+            else if (done.PlaylistRemoved)
+            {
+                <p>The playlist was removed from your Spotify account.</p>
+            }
+            else if (!keepPlaylist)
+            {
+                <p>Spotify didn't remove the playlist. Delete it in the Spotify app.</p>
+            }
+            else
+            {
+                <p>This party had no Spotify playlist.</p>
+            }
+        </div>
 
-    <div class="actions">
-        <a class="btn btn-primary" href="host/create">Start a new party</a>
+        <div class="actions">
+            <a class="btn btn-primary" href="host/create">Start a new party</a>
+        </div>
     </div>
 }
 else if (partyName is not null)
 {
-    <h1 class="title">End @partyName?</h1>
-    <p class="subtitle">Guests can't add or vote after this. They see that the party ended.</p>
+    <div class="page">
+        <PageHeader Title="@($"End {partyName}?")">
+            <Subtitle>Guests can't add or like songs after this.</Subtitle>
+        </PageHeader>
 
-    @if (error is not null)
-    {
-        <div class="notice notice-error" role="alert">@error</div>
-    }
+        @if (error is not null)
+        {
+            <div class="notice notice-error" role="alert">@error</div>
+        }
 
-    <fieldset class="end-choices" disabled="@busy">
-        <legend class="eyebrow">The party playlist</legend>
-        <label class="card end-choice @(keepPlaylist ? "selected" : "")">
-            <input type="radio" name="playlist" checked="@keepPlaylist" @onchange="() => keepPlaylist = true" />
-            <span>
-                <span class="rule-title">Keep the playlist</span>
-                <span class="caption">It stays on your Spotify account with every song from tonight.</span>
-            </span>
-        </label>
-        <label class="card end-choice @(!keepPlaylist ? "selected" : "")">
-            <input type="radio" name="playlist" checked="@(!keepPlaylist)" @onchange="() => keepPlaylist = false" />
-            <span>
-                <span class="rule-title">Remove the playlist</span>
-                <span class="caption">Partay removes it from your Spotify account.</span>
-            </span>
-        </label>
-    </fieldset>
+        <fieldset class="end-choices" disabled="@busy">
+            <legend class="section-label">The party playlist</legend>
+            <label class="card end-choice @(keepPlaylist ? "selected" : "")">
+                <input type="radio" name="playlist" checked="@keepPlaylist" @onchange="() => keepPlaylist = true" />
+                <span>
+                    <span class="rule-title">Keep the playlist</span>
+                    <span class="caption">Stays on your Spotify account.</span>
+                </span>
+            </label>
+            <label class="card end-choice @(!keepPlaylist ? "selected" : "")">
+                <input type="radio" name="playlist" checked="@(!keepPlaylist)" @onchange="() => keepPlaylist = false" />
+                <span>
+                    <span class="rule-title">Remove the playlist</span>
+                    <span class="caption">Removed from your Spotify account.</span>
+                </span>
+            </label>
+        </fieldset>
 
-    <div class="actions">
-        <button type="button" class="btn btn-primary btn-danger" disabled="@busy" @onclick="EndParty">
-            @(busy ? "Ending…" : "End the party")
-        </button>
-        <a class="btn btn-ghost" href="host/queue">Back to the queue</a>
+        <div class="actions">
+            <button type="button" class="btn btn-primary" disabled="@busy" @onclick="EndParty">
+                @(busy ? "Ending…" : "End the party")
+            </button>
+            <a class="btn btn-ghost" href="host/queue">Back to the queue</a>
+        </div>
     </div>
 }
 
