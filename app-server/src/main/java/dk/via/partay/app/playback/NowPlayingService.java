@@ -51,7 +51,8 @@ public class NowPlayingService {
                 .orElse(null);
         if (item != null) {
             return Optional.of(new NowPlayingView(item.spotifyTrackId(), item.title(), item.artist(), item.album(),
-                    item.durationMs(), playing.progressMs(), playing.isPlaying(), item.id(), item.addedByNickname()));
+                    item.durationMs(), playing.progressMs(), playing.isPlaying(), item.id(), item.addedByNickname(),
+                    item.addedByGuestId(), item.addedByAnonymous()));
         }
         TrackInfo track = lookUp(playing.spotifyTrackId());
         return Optional.of(new NowPlayingView(playing.spotifyTrackId(),

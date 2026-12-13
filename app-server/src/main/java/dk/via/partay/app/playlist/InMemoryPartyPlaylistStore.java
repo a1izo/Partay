@@ -23,6 +23,11 @@ public class InMemoryPartyPlaylistStore implements PartyPlaylistStore {
     }
 
     @Override
+    public void remove(long partyId) {
+        playlists.remove(partyId);
+    }
+
+    @Override
     public Set<Long> partyIds() {
         return Set.copyOf(playlists.keySet());
     }

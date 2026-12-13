@@ -94,14 +94,16 @@ Guests identify themselves with the `X-Guest-Id` header (the `guestId` from crea
 | GET | `/api/auth/callback` | Spotify comes back here. Redirects to the client with `?ticket=` or `?error=denied, expired, not_premium, not_allowed or failed` |
 | POST | `/api/auth/tickets/{ticket}` | Swaps a one-time login ticket for the host profile and `hostSessionId` (send it as `X-Host-Session`) |
 | POST | `/api/parties/{joinCode}/playlist` | `X-Host-Session` of the host who created the party. Tries the Spotify playlist again (UC1 6a) |
-| GET | `/api/parties/{joinCode}` | 404 for an unknown code. Codes are case-insensitive |
-| POST | `/api/parties/{joinCode}/guests` | `{nickname}` → 201 with `guestId`. 409 if the nickname is taken (case-insensitive) |
-| GET | `/api/search?q=&limit=` | q 2–100 chars, limit 1–10 (default 5). Cached 60 s, response says `cached` and `tookMs` |
-| POST | `/api/parties/{joinCode}/queue` | `X-Guest-Id`, `{spotifyTrackId}`. T2 fetches title/artist/duration. 409 for a duplicate. Adds the song to the Spotify playlist and plans a playlist sync |
-| GET | `/api/parties/{joinCode}/queue` | Only QUEUED songs, ranked by score, then time added. Optional `X-Guest-Id` fills `myVote`. `nowPlaying` is the song that plays now from the party playlist, or null (it is not in `items`) |
+| GET | `/api/parties/{joinCode}` | 404 for an unknown code. Codes are case-insensitive. `endedAt` is set after the host ended the party |
+| POST | `/api/parties/{joinCode}/guests` | `{nickname, anonymous?}` → 201 with `guestId`. 409 if the nickname is taken (case-insensitive) or the party has ended. With `anonymous: true` other guests see "Anonymous guest" on this guest's songs, the host and the guest still see the name (US9) |
+| POST | `/api/parties/{joinCode}/end` | `X-Host-Session` of the host, `{keepPlaylist}`. Ends the party (US12): no joins, adds or votes after it (409), the queue answer has `ended: true`, guests get a live update. `keepPlaylist: false` removes the playlist from the host's Spotify library |
+| GET | `/api/search?q=&limit=` | q 2–100 chars, limit 1–10 (default 5). Cached 60 s, response says `cached` and `tookMs`. Every track has `explicit` (Spotify's flag) |
+| POST | `/api/parties/{joinCode}/queue` | `X-Guest-Id`, `{spotifyTrackId}`. T2 fetches title/artist/duration. 409 for a duplicate, or when the guest already has `songLimitPerGuest` songs waiting (US8). 400 for an explicit song when the party has the explicit filter (US14). Adds the song to the Spotify playlist and plans a playlist sync |
+| GET | `/api/parties/{joinCode}/queue` | Only QUEUED songs, ranked by score, then time added. Optional `X-Guest-Id` fills `myVote` and adds `songLimit` and `songsLeft` (the guest's songs that wait count against the limit). `nowPlaying` is the song that plays now from the party playlist, or null (it is not in `items`) |
 | PUT | `/api/parties/{joinCode}/queue/{itemId}/vote` | `X-Guest-Id`, `{value: 1, -1 or 0}`. Replaces the earlier vote; 0 clears. Returns the queue. Plans a playlist sync. 409 when the song plays now |
 | DELETE | `/api/parties/{joinCode}/queue/{itemId}` | `X-Host-Session` of the host who created the party. Sets the song to REMOVED, removes it from the Spotify playlist and returns the queue. 401 no or unknown session, 403 not the host, 404 unknown or already removed song, 409 the song plays now. A removed song can be added again |
 | GET | `/api/parties/{joinCode}/now-playing` | The song that plays now from the party playlist: `{spotifyTrackId, title, artist, album, durationMs, progressMs, isPlaying, queueItemId, addedByNickname}`. `queueItemId` and `addedByNickname` are null for a song that is not in the queue. 204 when nothing plays from the party playlist. No header needed |
+| WS | `/ws/queue?joinCode=` | Live updates (US5). A message `{type: "queue_updated", partyId, joinCode, reason, timestampMs}` after every add, vote, remove, song change and party end. The Blazor server keeps one connection and refreshes the open pages |
 | GET | `/api/debug/traces?after=` | Hops of recent requests (read by the demo page) |
 | DELETE | `/api/debug/traces` | Clears the trace buffer |
 
@@ -125,9 +127,27 @@ polled until the next queue change. A host who logged in before this change must
 
 ## Tests
 
-`.\mvnw test` runs the T2 unit tests (`QueueRankerTest`, `JoinCodeGeneratorTest`, `QueueServiceTest`,
-`TraceRecorderTest`) and the T3 integration test `PartayDataGrpcServiceIT` (Testcontainers MySQL 8.4 with an
-in-process gRPC channel). The integration test skips itself when Docker is not running.
+`.\mvnw test` runs the T2 unit tests (`QueueRankerTest`, `QueueServiceTest`, `QueueFlowTest`,
+`ConcurrentVoteReorderTest`, `EndPartyServiceTest` and more) and the T3 tests, among them the integration test
+`PartayDataGrpcServiceIT` (Testcontainers MySQL 8.4 and Redis 7 with an in-process gRPC channel). The integration
+test skips itself when Docker is not running.
+
+`dotnet run --project Partay.Client/Tests` runs the Blazor client smoke tests.
+
+`ConcurrentVoteReorderTest` is the risk 11 check (S3-09): 40 guests vote at once while a song plays. It prints how
+long the playlist took to follow the queue.
+
+### Load test with 50 guests (S4-08)
+
+Start MySQL, T3 and T2, then from the repo root:
+
+```powershell
+java scripts/load-test/LoadTest.java http://localhost:8080 50
+```
+
+50 simulated guests join one party, search, add and like songs at the same time. The script prints the time of
+every request type, the time from a vote to its live update on the WebSocket, and checks that no like is lost and
+that 95% of live updates arrive within 1 s.
 
 ## Troubleshooting
 

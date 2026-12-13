@@ -259,6 +259,34 @@ public class SpotifyUserClient {
         }
     }
 
+    /**
+     * US12: removes the party playlist from the host's library. Spotify has no "delete playlist": a playlist
+     * the owner no longer follows is gone from their account.
+     * Reference (checked 2026-12-12): https://developer.spotify.com/documentation/web-api/reference/remove-library-items
+     * (DELETE /me/library?uris=spotify:playlist:{id}, replaces the removed DELETE /playlists/{id}/followers,
+     * playlists need the playlist-modify-public scope).
+     */
+    public void removePlaylistFromLibrary(String accessToken, String playlistId) {
+        requirePlaylistId(playlistId);
+        String url = props.apiUrl() + "/me/library?uris=spotify:playlist:" + playlistId;
+        long start = System.nanoTime();
+        Response r;
+        try {
+            r = restClient.method(HttpMethod.DELETE)
+                    .uri(URI.create(url))
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                    .exchange((req, res) -> new Response(res.getStatusCode().value(),
+                            res.getHeaders().getFirst(HttpHeaders.RETRY_AFTER), LiveSpotifyClient.readJson(res)));
+        } catch (ResourceAccessException e) {
+            traces.hop("SPOTIFY", "DELETE /me/library", "ERROR", (System.nanoTime() - start) / 1_000_000);
+            throw new UpstreamException(503, "Spotify unreachable: " + e.getMessage());
+        }
+        long ms = (System.nanoTime() - start) / 1_000_000;
+        log.info("[T2] HTTP -> Spotify DELETE /me/library {} ({} ms)", r.status(), ms);
+        traces.hop("SPOTIFY", "DELETE /me/library", String.valueOf(r.status()), ms);
+        requireSuccess(r, "remove the playlist from the library");
+    }
+
     private Response deleteJson(String accessToken, String hop, String url, Object body) {
         long start = System.nanoTime();
         Response r;

@@ -1,6 +1,126 @@
 @page "/host/end"
+@inject PartayApiClient Api
+@inject HostSessionService Host
+@inject NavigationManager Nav
 
-<h1>End the party</h1>
-<p style="color: var(--text-muted); font-size: 0.9rem;">
-    Coming in Sprint 3.
-</p>
+@* Figma: Host 5 End party. US12 (UC8): the host ends the party and keeps or removes the Spotify playlist.
+   Guests get a live update and see that the party ended. *@
+<PageTitle>End the party · Partay</PageTitle>
+
+@if (ended is { } done)
+{
+    <h1 class="title">The party is over</h1>
+    <p class="subtitle">@SongsText(done.SongsPlayed) Your guests can see that it ended.</p>
+
+    <div class="card end-card" role="status">
+        @if (done.PlaylistKept && done.PlaylistUrl is not null)
+        {
+            <p>The playlist stays on your Spotify account.</p>
+            <a class="btn btn-ghost btn-small" href="@done.PlaylistUrl" target="_blank" rel="noopener">Open it in Spotify</a>
+        }
+        else if (done.PlaylistRemoved)
+        {
+            <p>The playlist was removed from your Spotify account.</p>
+        }
+        else if (!keepPlaylist)
+        {
+            <p>Spotify didn't remove the playlist. You can delete it in the Spotify app.</p>
+        }
+        else
+        {
+            <p>This party had no Spotify playlist.</p>
+        }
+    </div>
+
+    <div class="actions">
+        <a class="btn btn-primary" href="host/create">Start a new party</a>
+    </div>
+}
+else if (partyName is not null)
+{
+    <h1 class="title">End @partyName?</h1>
+    <p class="subtitle">Guests can't add or vote after this. They see that the party ended.</p>
+
+    @if (error is not null)
+    {
+        <div class="notice notice-error" role="alert">@error</div>
+    }
+
+    <fieldset class="end-choices" disabled="@busy">
+        <legend class="eyebrow">The party playlist</legend>
+        <label class="card end-choice @(keepPlaylist ? "selected" : "")">
+            <input type="radio" name="playlist" checked="@keepPlaylist" @onchange="() => keepPlaylist = true" />
+            <span>
+                <span class="rule-title">Keep the playlist</span>
+                <span class="caption">It stays on your Spotify account with every song from tonight.</span>
+            </span>
+        </label>
+        <label class="card end-choice @(!keepPlaylist ? "selected" : "")">
+            <input type="radio" name="playlist" checked="@(!keepPlaylist)" @onchange="() => keepPlaylist = false" />
+            <span>
+                <span class="rule-title">Remove the playlist</span>
+                <span class="caption">Partay removes it from your Spotify account.</span>
+            </span>
+        </label>
+    </fieldset>
+
+    <div class="actions">
+        <button type="button" class="btn btn-primary btn-danger" disabled="@busy" @onclick="EndParty">
+            @(busy ? "Ending…" : "End the party")
+        </button>
+        <a class="btn btn-ghost" href="host/queue">Back to the queue</a>
+    </div>
+}
+
+@code {
+    private string? partyName;
+    private string? joinCode;
+    private bool keepPlaylist = true;
+    private bool busy;
+    private string? error;
+    private PartyEnded? ended;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Host.LoadAsync();
+        if (!Host.IsSignedIn || Host.Party is not { } party)
+        {
+            Nav.NavigateTo("/", replace: true);
+            return;
+        }
+        partyName = party.Name;
+        joinCode = party.JoinCode;
+    }
+
+    private async Task EndParty()
+    {
+        if (busy || joinCode is null)
+        {
+            return;
+        }
+        busy = true;
+        error = null;
+        try
+        {
+            var result = await Api.EndPartyAsync(joinCode, keepPlaylist);
+            if (!result.IsOk || result.Value is null)
+            {
+                error = result.Error ?? "Couldn't end the party. Try again.";
+                return;
+            }
+            ended = result.Value;
+            await Host.ClearPartyAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string SongsText(int n) => n switch
+    {
+        0 => "No songs played.",
+        1 => "1 song played.",
+        _ => $"{n} songs played.",
+    };
+}

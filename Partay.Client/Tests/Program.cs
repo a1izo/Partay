@@ -1,8 +1,13 @@
 using System.Net;
+using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.JSInterop;
 using Partay.Client.Services;
 
@@ -28,12 +33,29 @@ handler.Respond = async request =>
 };
 var joined = await api.JoinPartyAsync("AB/C", new JoinPartyRequest("Sam"));
 Check(joined.IsOk && joined.Value?.GuestId == "guest-1" && joined.Value.PartyName == "Party" && joined.Value.Theme == "RAVE", "join response");
-guest.SetSession(joined.Value!.JoinCode, joined.Value.GuestId, joined.Value.Nickname, joined.Value.PartyName, false);
+guest.SetSession(joined.Value!.JoinCode, joined.Value.GuestId, joined.Value.Nickname, joined.Value.PartyName, false,
+    joined.Value.Theme);
 Check(guest.PartyName == "Party" && !guest.IsAnonymous && changes == 1, "guest session set");
+// US13: the guest sees the vibe the host picked.
+Check(guest.Vibe == "RAVE" && Vibes.Find(guest.Vibe).Name == "Rave" && Vibes.Find(null) == Vibes.Default, "party vibe for the guest");
 
 handler.Respond = request => Task.FromResult(Json(HttpStatusCode.NotFound, """{"detail":"Party not found"}"""));
 var notJoined = await api.JoinPartyAsync("ZZZZZZ", new JoinPartyRequest("Sam"));
 Check(!notJoined.IsOk && notJoined.Error == "Party not found", "join error");
+
+// US9: the anonymous choice goes with the join and comes back on the guest.
+handler.Respond = async request =>
+{
+    if (request.Method == HttpMethod.Post)
+    {
+        using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+        Check(body.RootElement.GetProperty("anonymous").GetBoolean(), "anonymous flag sent");
+        return Json(HttpStatusCode.Created, """{"guestId":"guest-2","nickname":"Kim","role":"GUEST","partyId":7,"joinCode":"AB1234","anonymous":true}""");
+    }
+    return Json(HttpStatusCode.OK, """{"partyId":7,"joinCode":"AB1234","name":"Party","rules":{"theme":null,"explicitFilter":false,"songLimitPerGuest":3,"queueLocked":false}}""");
+};
+var hidden = await api.JoinPartyAsync("AB1234", new JoinPartyRequest("Kim", true));
+Check(hidden.IsOk && hidden.Value!.Anonymous, "anonymous join");
 
 handler.Respond = request =>
 {
@@ -103,9 +125,122 @@ Check(!queue.IsOk && queue.Error == "The App Server returned an unexpected respo
 
 guest.ClearSession();
 Check(guest.GuestId is null && guest.JoinCode is null && guest.Nickname is null && guest.PartyName is null
-      && !guest.IsAnonymous && changes == 2, "guest session clear");
+      && !guest.IsAnonymous && guest.Vibe is null && changes == 2, "guest session clear");
 
-Console.WriteLine("Guest API and session smoke tests passed.");
+// US14: the explicit flag reaches the search results.
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK,
+    """{"query":"x","cached":false,"tookMs":1,"tracks":[{"spotifyTrackId":"a","title":"Clean","artist":"A","album":"X","durationMs":1,"imageUrl":null,"explicit":false},{"spotifyTrackId":"b","title":"Rude","artist":"B","album":"X","durationMs":1,"imageUrl":null,"explicit":true}]}"""));
+var flagged = await api.SearchTracksAsync("xx");
+Check(flagged.IsOk && !flagged.Value![0].Explicit && flagged.Value[1].Explicit, "explicit flag in search results");
+
+// US8: the songs-left counter comes with the queue, and the party rules come from GET /api/parties/{code}.
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK,
+    """{"joinCode":"AB1234","partyName":"Party","items":[],"nowPlaying":null,"songLimit":3,"songsLeft":2}"""));
+var counter = await api.GetQueueAsync("AB1234");
+Check(counter.IsOk && counter.Value!.SongLimit == 3 && counter.Value.SongsLeft == 2, "songs left in the queue answer");
+
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK,
+    """{"joinCode":"AB1234","partyName":"Party","items":[],"nowPlaying":null}"""));
+var noCounter = await api.GetQueueAsync("AB1234");
+Check(noCounter.IsOk && noCounter.Value!.SongsLeft is null, "no counter without a guest");
+
+handler.Respond = request =>
+{
+    Check(request.RequestUri!.AbsolutePath == "/api/parties/AB1234", "party rules route");
+    return Task.FromResult(Json(HttpStatusCode.OK,
+        """{"partyId":7,"joinCode":"AB1234","name":"Party","createdAt":"2026-12-02T10:00:00Z","rules":{"theme":null,"explicitFilter":true,"songLimitPerGuest":2,"queueLocked":false}}"""));
+};
+var partyRules = await api.GetPartyRulesAsync("AB1234");
+Check(partyRules.IsOk && partyRules.Value!.ExplicitFilter && partyRules.Value.SongLimitPerGuest == 2, "party rules");
+
+// US7: the host removes a song. DELETE on the queue item, answer is the new ranked queue.
+handler.Respond = request =>
+{
+    Check(request.Method == HttpMethod.Delete && request.RequestUri!.AbsolutePath == "/api/parties/AB1234/queue/42", "remove route");
+    return Task.FromResult(Json(HttpStatusCode.OK,
+        """{"joinCode":"AB1234","partyName":"Party","items":[{"position":1,"itemId":43,"spotifyTrackId":"t","title":"Next","artist":"A","album":"X","addedBy":"Sam","score":1,"upvotes":1,"downvotes":0,"myVote":0,"durationMs":1,"addedAt":"2026-12-02T10:00:00Z","status":"QUEUED","albumArtUrl":null}],"nowPlaying":null}"""));
+};
+var removed = await api.RemoveTrackAsync("AB1234", 42);
+Check(removed.IsOk && removed.Value!.UpNext.Single().QueueItemId == 43 && removed.Value.UpNext[0].VoteCount == 1, "remove answer is the new queue");
+
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.Conflict, """{"detail":"This song is playing now. Skip it in the Spotify app."}"""));
+var playingNow = await api.RemoveTrackAsync("AB1234", 42);
+Check(!playingNow.IsOk && playingNow.Status == HttpStatusCode.Conflict && playingNow.Error!.Contains("Spotify app"), "remove of the playing song is a 409");
+
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.Forbidden, """{"detail":"Only the host of this party can do that"}"""));
+var notHost = await api.RemoveTrackAsync("AB1234", 42);
+Check(!notHost.IsOk && notHost.Status == HttpStatusCode.Forbidden, "remove by a non-host is a 403");
+
+// US12: the host ends the party, the queue then says it ended.
+handler.Respond = async request =>
+{
+    Check(request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/parties/AB1234/end", "end route");
+    using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+    Check(!body.RootElement.GetProperty("keepPlaylist").GetBoolean(), "end sends the playlist choice");
+    return Json(HttpStatusCode.OK, """{"joinCode":"AB1234","endedAt":"2026-12-12T22:00:00Z","playlistKept":false,"playlistRemoved":true,"playlistUrl":null,"songsPlayed":12}""");
+};
+var partyEnded = await api.EndPartyAsync("AB1234", keepPlaylist: false);
+Check(partyEnded.IsOk && partyEnded.Value!.PlaylistRemoved && partyEnded.Value.SongsPlayed == 12, "end party answer");
+
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK,
+    """{"joinCode":"AB1234","partyName":"Party","items":[],"nowPlaying":null,"ended":true}"""));
+var endedQueue = await api.GetQueueAsync("AB1234");
+Check(endedQueue.IsOk && endedQueue.Value!.Ended, "queue says the party ended");
+
+handler.Respond = _ => Task.FromResult(Json(HttpStatusCode.Conflict, """{"detail":"This party has ended"}"""));
+var lateAdd = await api.AddTrackAsync("AB1234", new AddTrackRequest("0VjIjW4GlUZAMYd2vXMi3b"));
+Check(!lateAdd.IsOk && lateAdd.Error == "This party has ended", "no adds after the end");
+
+
+// Live update WebSocket client & URI resolution tests.
+var httpConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+{
+    ["AppServerUrl"] = "http://localhost:8080/"
+}).Build();
+Check(QueueLiveUpdateService.ResolveWebSocketUri(httpConfig).ToString() == "ws://localhost:8080/ws/queue", "ws uri from http");
+
+var httpsConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+{
+    ["AppServerUrl"] = "https://partay.example.com/app/"
+}).Build();
+Check(QueueLiveUpdateService.ResolveWebSocketUri(httpsConfig).ToString() == "wss://partay.example.com/app/ws/queue", "wss uri from https");
+
+var wsAppBuilder = WebApplication.CreateBuilder();
+wsAppBuilder.WebHost.UseUrls("http://127.0.0.1:0");
+await using var wsApp = wsAppBuilder.Build();
+wsApp.UseWebSockets();
+var clientConnected = new TaskCompletionSource<WebSocket>(TaskCreationOptions.RunContinuationsAsynchronously);
+wsApp.Map("/ws/queue", async ctx =>
+{
+    if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
+    using var serverSocket = await ctx.WebSockets.AcceptWebSocketAsync();
+    clientConnected.TrySetResult(serverSocket);
+    var buf = new byte[64];
+    while (serverSocket.State == WebSocketState.Open)
+    {
+        var res = await serverSocket.ReceiveAsync(buf, CancellationToken.None);
+        if (res.MessageType == WebSocketMessageType.Close) break;
+    }
+});
+await wsApp.StartAsync();
+var serverUrl = wsApp.Urls.Single();
+var wsUri = new Uri(serverUrl.Replace("http://", "ws://") + "/ws/queue");
+
+using var liveService = new QueueLiveUpdateService(wsUri, NullLogger<QueueLiveUpdateService>.Instance);
+var receivedUpdate = new TaskCompletionSource<QueueUpdateEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+liveService.OnQueueChanged += evt => receivedUpdate.TrySetResult(evt);
+
+await liveService.StartAsync(CancellationToken.None);
+var connectedSocket = await clientConnected.Task.WaitAsync(TimeSpan.FromSeconds(3));
+var sw = System.Diagnostics.Stopwatch.StartNew();
+var payload = Encoding.UTF8.GetBytes("""{"type":"queue_updated","partyId":1,"joinCode":"AB1234","reason":"vote","timestampMs":12345}""");
+await connectedSocket.SendAsync(payload, WebSocketMessageType.Text, true, CancellationToken.None);
+var evt = await receivedUpdate.Task.WaitAsync(TimeSpan.FromSeconds(1));
+sw.Stop();
+Check(evt.JoinCode == "AB1234" && evt.Reason == "vote" && sw.ElapsedMilliseconds < 1000, "live websocket update received under 1s");
+await liveService.StopAsync(CancellationToken.None);
+
+Console.WriteLine("Guest API, session, and live WebSocket smoke tests passed.");
 
 static HttpResponseMessage Json(HttpStatusCode status, string body) => new(status)
 {

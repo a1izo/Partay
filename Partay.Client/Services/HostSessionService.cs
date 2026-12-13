@@ -72,6 +72,13 @@ public class HostSessionService(ProtectedSessionStorage storage)
         await SaveAsync();
     }
 
+    /// <summary>US12: the party has ended. The host stays signed in and can start a new one.</summary>
+    public async Task ClearPartyAsync()
+    {
+        Party = null;
+        await SaveAsync();
+    }
+
     public async Task SignOutAsync()
     {
         HostSessionId = null;

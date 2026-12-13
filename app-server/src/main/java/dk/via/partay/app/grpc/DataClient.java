@@ -65,6 +65,13 @@ public class DataClient {
         return created;
     }
 
+    /** US12: ends the party. The cached party is replaced, so every App Server sees the end at once. */
+    public PartyView endParty(long partyId) {
+        PartyView party = partyView(call(s -> s.endParty(EndPartyRequest.newBuilder().setPartyId(partyId).build())));
+        cache.put(partyKey(party.joinCode()), party);
+        return party;
+    }
+
     public PartyView getPartyByJoinCode(String joinCode) {
         PartyView cached = cache.get(partyKey(joinCode), PartyView.class);
         if (cached != null) {
@@ -76,8 +83,13 @@ public class DataClient {
     }
 
     public GuestView createGuest(long partyId, String nickname) {
+        return createGuest(partyId, nickname, false);
+    }
+
+    /** @param anonymous US9: the guest hides their name from the other guests */
+    public GuestView createGuest(long partyId, String nickname, boolean anonymous) {
         GuestView guest = guestView(call(s -> s.createGuest(CreateGuestRequest.newBuilder()
-                .setPartyId(partyId).setNickname(nickname).setRole(GuestRole.GUEST).build())));
+                .setPartyId(partyId).setNickname(nickname).setRole(GuestRole.GUEST).setAnonymous(anonymous).build())));
         cache.put(guestKey(guest.id()), guest);
         return guest;
     }
@@ -169,7 +181,8 @@ public class DataClient {
 
     private static PartyView partyView(Party p) {
         PartyRules rules = p.hasRules() ? rulesView(p.getRules()) : PartyRules.defaults();
-        return new PartyView(p.getId(), p.getJoinCode(), p.getName(), Instant.ofEpochMilli(p.getCreatedAtMs()), rules);
+        return new PartyView(p.getId(), p.getJoinCode(), p.getName(), Instant.ofEpochMilli(p.getCreatedAtMs()), rules,
+                p.getEndedAtMs() == 0 ? null : Instant.ofEpochMilli(p.getEndedAtMs()));
     }
 
     private static PartyRules rulesView(dk.via.partay.grpc.PartyRules r) {
@@ -189,13 +202,13 @@ public class DataClient {
     private GuestView guestView(Guest g) {
         traces.rememberGuest(g.getId(), g.getNickname());
         return new GuestView(g.getId(), g.getPartyId(), g.getNickname(), g.getRole().name(),
-                Instant.ofEpochMilli(g.getJoinedAtMs()));
+                Instant.ofEpochMilli(g.getJoinedAtMs()), g.getAnonymous());
     }
 
     private static QueueItemView itemView(QueueItem q) {
         return new QueueItemView(q.getId(), q.getPartyId(), q.getSpotifyTrackId(), q.getTitle(), q.getArtist(),
                 q.getAlbum(), q.getDurationMs(), q.getAddedByGuestId(), q.getAddedByNickname(),
-                Instant.ofEpochMilli(q.getAddedAtMs()), q.getStatus());
+                Instant.ofEpochMilli(q.getAddedAtMs()), q.getStatus(), q.getAddedByAnonymous());
     }
 
     private static VoteView voteView(Vote v) {

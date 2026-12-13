@@ -102,4 +102,63 @@ class QueueControllerTest {
 
         assertEquals("https://i.scdn.co/image/cover", r.items().get(0).albumArtUrl());
     }
+
+    @Test
+    void getWithAGuestIdSaysHowManySongsTheGuestHasLeft() {
+        String sofia = "9a7e0000-0000-0000-0000-000000000001";
+        when(queue.getQueue(CODE, sofia))
+                .thenReturn(new QueueService.Queue(PARTY, List.of(new RankedItem(1, ITEM, 0, 0, 0, 0))));
+
+        QueueResponse r = controller.get(CODE, sofia);
+
+        assertEquals(3, r.songLimit());
+        assertEquals(2, r.songsLeft());
+    }
+
+    @Test
+    void getWithoutAGuestIdLeavesTheSongCounterOut() {
+        when(queue.getQueue(CODE, null)).thenReturn(new QueueService.Queue(PARTY, List.of()));
+
+        QueueResponse r = controller.get(CODE, null);
+
+        assertNull(r.songLimit());
+        assertNull(r.songsLeft());
+    }
+
+    // ---- US9: stay anonymous ------------------------------------------------------------------------------
+
+    private static final QueueItemView HIDDEN = new QueueItemView(4, 1, "0VjIjW4GlUZAMYd2vXMi3c", "Levitating",
+            "Dua Lipa", "Future Nostalgia", 203064, "9a7e0000-0000-0000-0000-000000000001", "Sofia", Instant.now(),
+            "QUEUED", true);
+
+    @Test
+    void otherGuestsSeeAnonymousGuestOnTheSongsOfAnAnonymousGuest() {
+        String other = "9a7e0000-0000-0000-0000-000000000002";
+        when(queue.getQueue(CODE, other))
+                .thenReturn(new QueueService.Queue(PARTY, List.of(new RankedItem(1, HIDDEN, 0, 0, 0, 0))));
+
+        assertEquals("Anonymous guest", controller.get(CODE, other).items().get(0).addedBy());
+    }
+
+    @Test
+    void theAnonymousGuestSeesTheirOwnName() {
+        String sofia = "9a7e0000-0000-0000-0000-000000000001";
+        when(queue.getQueue(CODE, sofia))
+                .thenReturn(new QueueService.Queue(PARTY, List.of(new RankedItem(1, HIDDEN, 0, 0, 0, 0))));
+
+        assertEquals("Sofia", controller.get(CODE, sofia).items().get(0).addedBy());
+    }
+
+    @Test
+    void theHostSeesTheNameOfAnAnonymousGuest() {
+        dk.via.partay.app.playlist.PartyPlaylistService hosts =
+                mock(dk.via.partay.app.playlist.PartyPlaylistService.class);
+        when(hosts.isHostOfParty(1, SESSION)).thenReturn(true);
+        QueueController withHosts = new QueueController(queue, covers, hosts);
+        when(queue.getQueue(CODE, null))
+                .thenReturn(new QueueService.Queue(PARTY, List.of(new RankedItem(1, HIDDEN, 0, 0, 0, 0))));
+
+        assertEquals("Sofia", withHosts.get(CODE, null, SESSION).items().get(0).addedBy());
+        assertEquals("Anonymous guest", withHosts.get(CODE, null, "not-the-host").items().get(0).addedBy());
+    }
 }

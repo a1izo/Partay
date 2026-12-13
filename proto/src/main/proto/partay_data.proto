@@ -12,6 +12,7 @@ service PartayDataService {
 
   rpc CreateParty (CreatePartyRequest) returns (CreatePartyResponse);
   rpc GetPartyByJoinCode (GetPartyByJoinCodeRequest) returns (Party);
+  rpc EndParty (EndPartyRequest) returns (Party);
 
   rpc CreateGuest (CreateGuestRequest) returns (Guest);
   rpc GetGuest (GetGuestRequest) returns (Guest);
@@ -37,6 +38,7 @@ message Party {
   string name = 3;
   int64 created_at_ms = 4;
   PartyRules rules = 5;
+  int64 ended_at_ms = 6;    // US12: 0 while the party runs
 }
 
 // Party rules from the domain model. Joining needs the join code, so there is no private flag.
@@ -69,6 +71,7 @@ message QueueItem {
   string added_by_nickname = 9;
   int64 added_at_ms = 10;
   string status = 11;       // QUEUED, PLAYING, PLAYED or REMOVED
+  bool added_by_anonymous = 12;  // US9: the guest who added it stays anonymous to other guests
 }
 
 message Vote {
@@ -100,10 +103,14 @@ message CreatePartyResponse {
 
 message GetPartyByJoinCodeRequest { string join_code = 1; }
 
+// US12: sets ended_at once. Ending a party that has ended already returns it unchanged.
+message EndPartyRequest { int64 party_id = 1; }
+
 message CreateGuestRequest {
   int64 party_id = 1;
   string nickname = 2;
   GuestRole role = 3;
+  bool anonymous = 4;       // US9: hide the name from other guests
 }
 message GetGuestRequest { string guest_id = 1; }
 

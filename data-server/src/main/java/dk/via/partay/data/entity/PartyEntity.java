@@ -24,6 +24,10 @@ public class PartyEntity {
     @Embedded
     private PartyRules rules;
 
+    /** US12: when the host ended the party. Null while it runs. */
+    @Column(name = "ended_at")
+    private Instant endedAt;
+
     protected PartyEntity() {
     }
 
@@ -39,4 +43,12 @@ public class PartyEntity {
     public String getName() { return name; }
     public Instant getCreatedAt() { return createdAt; }
     public PartyRules getRules() { return rules; }
+    public Instant getEndedAt() { return endedAt; }
+
+    /** Sets the end time once. A second call keeps the first time. */
+    public void end(Instant at) {
+        if (endedAt == null) {
+            endedAt = at;
+        }
+    }
 }

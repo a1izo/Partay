@@ -8,6 +8,8 @@ import dk.via.partay.app.grpc.DataClient;
 import dk.via.partay.app.model.GuestView;
 import dk.via.partay.app.model.PartyRules;
 import dk.via.partay.app.model.PartyView;
+import dk.via.partay.app.ws.QueueLiveNotifier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
@@ -23,10 +25,17 @@ public class PartyService {
 
     private final DataClient data;
     private final JoinCodeGenerator codes;
+    private final QueueLiveNotifier liveUpdates;
 
     public PartyService(DataClient data, JoinCodeGenerator codes) {
+        this(data, codes, QueueLiveNotifier.NOOP);
+    }
+
+    @Autowired
+    public PartyService(DataClient data, JoinCodeGenerator codes, QueueLiveNotifier liveUpdates) {
         this.data = data;
         this.codes = codes;
+        this.liveUpdates = liveUpdates;
     }
 
     public record Member(PartyView party, GuestView guest) {
@@ -52,7 +61,9 @@ public class PartyService {
         String spotifyUserId = hostSpotifyUserId == null || hostSpotifyUserId.isBlank() ? null : hostSpotifyUserId.trim();
         for (int attempt = 1; ; attempt++) {
             try {
-                return data.createParty(codes.next(), name, hostNickname, rules, spotifyUserId);
+                DataClient.CreatedParty created = data.createParty(codes.next(), name, hostNickname, rules, spotifyUserId);
+                liveUpdates.rememberParty(created.party().id(), created.party().joinCode());
+                return created;
             } catch (ConflictException e) {
                 // The only unique key a new party can hit is the join code: try another one.
                 if (attempt == MAX_JOIN_CODE_ATTEMPTS) {
@@ -65,17 +76,26 @@ public class PartyService {
     public PartyView getParty(String joinCode) {
         String code = normalizeJoinCode(joinCode);
         try {
-            return data.getPartyByJoinCode(code);
+            PartyView party = data.getPartyByJoinCode(code);
+            liveUpdates.rememberParty(party.id(), party.joinCode());
+            return party;
         } catch (NotFoundException e) {
             throw new NotFoundException("No party with join code " + code);
         }
     }
 
     public Member join(String joinCode, String rawNickname) {
+        return join(joinCode, rawNickname, false);
+    }
+
+    /** @param anonymous US9: other guests see "Anonymous guest" on this guest's songs */
+    public Member join(String joinCode, String rawNickname, boolean anonymous) {
         String nickname = validNickname(rawNickname);
         PartyView party = getParty(joinCode);
+        requireRunning(party);
         try {
-            return new Member(party, data.createGuest(party.id(), nickname));
+            return new Member(party, anonymous ? data.createGuest(party.id(), nickname, true)
+                    : data.createGuest(party.id(), nickname));
         } catch (ConflictException e) {
             throw new ConflictException("Nickname '" + nickname + "' is already taken in party " + party.joinCode());
         }
@@ -97,8 +117,23 @@ public class PartyService {
         if (guest.partyId() != party.id()) {
             throw new ForbiddenException("Guest is not part of this party");
         }
+        requireRunning(party);
         return new Member(party, guest);
     }
+
+    /**
+     * US12: after the host ends the party nobody joins, adds or votes. The queue can still be read.
+     *
+     * @throws ConflictException the party has ended
+     */
+    public static void requireRunning(PartyView party) {
+        if (party.ended()) {
+            throw new ConflictException(PARTY_ENDED);
+        }
+    }
+
+    /** The answer a guest gets when the party has ended. */
+    public static final String PARTY_ENDED = "This party has ended";
 
     static String normalizeJoinCode(String joinCode) {
         return trim(joinCode).toUpperCase(Locale.ROOT);

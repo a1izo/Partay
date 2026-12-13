@@ -1,5 +1,6 @@
 package dk.via.partay.data.grpc;
 
+import dk.via.partay.data.cache.RedisVoteStore;
 import dk.via.partay.grpc.*;
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
@@ -13,10 +14,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
 
 import java.util.UUID;
 
@@ -34,11 +38,22 @@ class PartayDataGrpcServiceIT {
     @ServiceConnection
     static MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.4");
 
+    @Container
+    @ServiceConnection(name = "redis")
+    static GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
+            .withExposedPorts(6379);
+
     @Autowired
     private PartayDataGrpcService service;
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+
+    @Autowired
+    private RedisVoteStore redisVotes;
 
     private Server server;
     private ManagedChannel channel;
@@ -186,6 +201,33 @@ class PartayDataGrpcServiceIT {
     }
 
     @Test
+    void voteAndRemoveVoteInRedisKeepOneVotePerGuestPerSong() {
+        CreatePartyResponse party = createParty(newCode());
+        QueueItem item = addItem(party);
+        String hostId = party.getHost().getId();
+        String guestId = stub.createGuest(CreateGuestRequest.newBuilder()
+                .setPartyId(party.getParty().getId()).setNickname("Sofia").setRole(GuestRole.GUEST).build()).getId();
+
+        stub.upsertVote(UpsertVoteRequest.newBuilder().setQueueItemId(item.getId()).setGuestId(hostId).setValue(1).build());
+        stub.upsertVote(UpsertVoteRequest.newBuilder().setQueueItemId(item.getId()).setGuestId(hostId).setValue(1).build());
+        stub.upsertVote(UpsertVoteRequest.newBuilder().setQueueItemId(item.getId()).setGuestId(guestId).setValue(1).build());
+
+        assertEquals(2, countVotes(item.getId()));
+        assertEquals(2L, redisVotes.countVotes(item.getId()));
+        assertTrue(redisVotes.hasVoted(item.getId(), hostId));
+        assertTrue(redisVotes.hasVoted(item.getId(), guestId));
+        assertEquals(2L, redisTemplate.opsForSet().size(RedisVoteStore.voteKey(item.getId())));
+
+        assertTrue(stub.deleteVote(DeleteVoteRequest.newBuilder()
+                .setQueueItemId(item.getId()).setGuestId(hostId).build()).getDeleted());
+
+        assertEquals(1, countVotes(item.getId()));
+        assertEquals(1L, redisVotes.countVotes(item.getId()));
+        assertFalse(redisVotes.hasVoted(item.getId(), hostId));
+        assertTrue(redisVotes.hasVoted(item.getId(), guestId));
+    }
+
+    @Test
     void updateQueueItemStatusStoresTheStatusAndRejectsAWrongPartyOrStatus() {
         CreatePartyResponse party = createParty(newCode());
         CreatePartyResponse otherParty = createParty(newCode());
@@ -211,6 +253,89 @@ class PartayDataGrpcServiceIT {
         assertEquals(Status.Code.INVALID_ARGUMENT, badStatus.getStatus().getCode());
         assertEquals("REMOVED", stub.listQueueItems(ListQueueItemsRequest.newBuilder().setPartyId(partyId).build())
                 .getItems(0).getStatus());
+    }
+
+    // ---- S2-20 and US9: the guest fields -------------------------------------------------------------
+
+    @Test
+    void aGuestIsNotAnonymousOrBlockedByDefault() {
+        CreatePartyResponse party = createParty(newCode());
+        Guest guest = stub.createGuest(CreateGuestRequest.newBuilder()
+                .setPartyId(party.getParty().getId()).setNickname("Sam").setRole(GuestRole.GUEST).build());
+
+        assertFalse(guest.getAnonymous());
+        assertFalse(guest.getBlocked());
+        assertFalse(party.getHost().getAnonymous());
+        assertTrue(guest.getJoinedAtMs() > 0);
+    }
+
+    @Test
+    void anAnonymousGuestIsStoredAndTheirSongsCarryTheFlag() {
+        CreatePartyResponse party = createParty(newCode());
+        long partyId = party.getParty().getId();
+        Guest kim = stub.createGuest(CreateGuestRequest.newBuilder()
+                .setPartyId(partyId).setNickname("Kim").setRole(GuestRole.GUEST).setAnonymous(true).build());
+
+        assertTrue(kim.getAnonymous());
+        assertTrue(stub.getGuest(GetGuestRequest.newBuilder().setGuestId(kim.getId()).build()).getAnonymous());
+        assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT anonymous FROM guest WHERE id = ?", Boolean.class, kim.getId()));
+
+        QueueItem item = stub.addQueueItem(AddQueueItemRequest.newBuilder()
+                .setPartyId(partyId).setSpotifyTrackId("0VjIjW4GlUZAMYd2vXMi3c")
+                .setTitle("Levitating").setArtist("Dua Lipa").setAlbum("Future Nostalgia").setDurationMs(203064)
+                .setAddedByGuestId(kim.getId()).build());
+        assertEquals("Kim", item.getAddedByNickname()); // T3 keeps the name: T2 decides who sees it
+        assertTrue(item.getAddedByAnonymous());
+        assertTrue(stub.listQueueItems(ListQueueItemsRequest.newBuilder().setPartyId(partyId).build())
+                .getItems(0).getAddedByAnonymous());
+        assertFalse(addItem(party).getAddedByAnonymous());
+    }
+
+    @Test
+    void theHostCannotBeAnonymous() {
+        CreatePartyResponse party = createParty(newCode());
+        Guest host = stub.createGuest(CreateGuestRequest.newBuilder()
+                .setPartyId(party.getParty().getId()).setNickname("Second host").setRole(GuestRole.HOST)
+                .setAnonymous(true).build());
+
+        assertFalse(host.getAnonymous());
+    }
+
+    @Test
+    void aNewQueueItemHasStatusQueuedAndKeepsItsSongData() {
+        CreatePartyResponse party = createParty(newCode());
+        QueueItem item = addItem(party);
+
+        assertEquals("QUEUED", item.getStatus());
+        assertEquals("0VjIjW4GlUZAMYd2vXMi3b", item.getSpotifyTrackId());
+        assertEquals("After Hours", item.getAlbum());
+        assertEquals(200040, item.getDurationMs());
+        assertEquals(party.getHost().getId(), item.getAddedByGuestId());
+        assertTrue(item.getAddedAtMs() > 0);
+    }
+
+    // ---- US12: end the party ---------------------------------------------------------------------------
+
+    @Test
+    void aPartyRunsUntilItIsEndedAndKeepsTheFirstEndTime() {
+        String code = newCode();
+        CreatePartyResponse created = createParty(code);
+        assertEquals(0, created.getParty().getEndedAtMs());
+
+        Party ended = stub.endParty(EndPartyRequest.newBuilder().setPartyId(created.getParty().getId()).build());
+        assertTrue(ended.getEndedAtMs() > 0);
+        assertEquals(ended.getEndedAtMs(),
+                stub.getPartyByJoinCode(GetPartyByJoinCodeRequest.newBuilder().setJoinCode(code).build()).getEndedAtMs());
+
+        Party again = stub.endParty(EndPartyRequest.newBuilder().setPartyId(created.getParty().getId()).build());
+        assertEquals(ended.getEndedAtMs(), again.getEndedAtMs());
+    }
+
+    @Test
+    void endingAnUnknownPartyIsNotFound() {
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class,
+                () -> stub.endParty(EndPartyRequest.newBuilder().setPartyId(-1).build()));
+        assertEquals(Status.Code.NOT_FOUND, e.getStatus().getCode());
     }
 
     private QueueItem addItem(CreatePartyResponse party) {

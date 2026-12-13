@@ -41,7 +41,7 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
 
     /// <summary>
     /// UC2: joins the party as a guest. The App Server does not send the party name with the join, so the
-    /// client reads it from GET /api/parties/{joinCode} afterwards. Anonymous joining is US9 (Sprint 4).
+    /// client reads it from GET /api/parties/{joinCode} afterwards. The anonymous flag (US9) goes with the join.
     /// </summary>
     public async Task<ApiResult<GuestJoined>> JoinPartyAsync(string joinCode, JoinPartyRequest request)
     {
@@ -55,7 +55,7 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
         var party = await SendAsync<PartyCreated>(HttpMethod.Get, $"api/parties/{code}", null);
         var j = joined.Value;
         return ApiResult<GuestJoined>.Ok(new GuestJoined(j.GuestId, j.Nickname, party.Value?.Name, j.JoinCode,
-            party.Value?.Rules?.Theme));
+            party.Value?.Rules?.Theme, j.Anonymous));
     }
 
     /// <summary>UC3: searches Spotify through the App Server (GET /api/search).</summary>
@@ -69,7 +69,7 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
         }
 
         IReadOnlyList<TrackSearchResult> tracks = (result.Value.Tracks ?? [])
-            .Select(t => new TrackSearchResult(t.SpotifyTrackId, t.Title, t.Artist, t.ImageUrl))
+            .Select(t => new TrackSearchResult(t.SpotifyTrackId, t.Title, t.Artist, t.ImageUrl, t.Explicit))
             .ToArray();
         return ApiResult<IReadOnlyList<TrackSearchResult>>.Ok(tracks);
     }
@@ -77,6 +77,17 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
     /// <summary>UC3: adds a song to the queue. The guest comes from the X-Guest-Id header.</summary>
     public Task<ApiResult<QueuedTrack>> AddTrackAsync(string joinCode, AddTrackRequest request) =>
         SendAsync<QueuedTrack>(HttpMethod.Post, $"api/parties/{Uri.EscapeDataString(joinCode)}/queue", request);
+
+    /// <summary>The rules of a party (song limit, explicit filter), read from GET /api/parties/{joinCode}.</summary>
+    public async Task<ApiResult<PartyRules>> GetPartyRulesAsync(string joinCode)
+    {
+        var result = await SendAsync<PartyCreated>(HttpMethod.Get, $"api/parties/{Uri.EscapeDataString(joinCode)}", null);
+        if (!result.IsOk || result.Value?.Rules is null)
+        {
+            return ApiResult<PartyRules>.Fail(result.Status, result.Error ?? "Couldn't read the party rules.");
+        }
+        return ApiResult<PartyRules>.Ok(result.Value.Rules);
+    }
 
     /// <summary>UC5: the ranked queue (QUEUED songs only) and the song that plays now.</summary>
     public async Task<ApiResult<QueueSnapshot>> GetQueueAsync(string joinCode)
@@ -97,6 +108,17 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
         return ToSnapshot(result);
     }
 
+    /// <summary>
+    /// US7: the host removes a song. Sends the host session; the App Server answers with the new ranked queue.
+    /// 409 means the song plays now (skip it in the Spotify app), 404 that it is already gone.
+    /// </summary>
+    public async Task<ApiResult<QueueSnapshot>> RemoveTrackAsync(string joinCode, long queueItemId)
+    {
+        var result = await SendAsync<QueueResponse>(HttpMethod.Delete,
+            $"api/parties/{Uri.EscapeDataString(joinCode)}/queue/{queueItemId}", null);
+        return ToSnapshot(result);
+    }
+
     private static ApiResult<QueueSnapshot> ToSnapshot(ApiResult<QueueResponse> result)
     {
         if (!result.IsOk || result.Value is null)
@@ -112,8 +134,17 @@ public class PartayApiClient(HttpClient http, GuestSessionService guest, HostSes
             ? new PlayingTrack(np.Title ?? "", np.Artist ?? "", np.AlbumArtUrl, np.AddedByNickname, np.ProgressMs,
                 np.DurationMs, np.IsPlaying)
             : null;
-        return ApiResult<QueueSnapshot>.Ok(new QueueSnapshot(playing, upNext, q.PartyName));
+        return ApiResult<QueueSnapshot>.Ok(new QueueSnapshot(playing, upNext, q.PartyName, q.SongLimit, q.SongsLeft,
+            q.Ended == true));
     }
+
+    /// <summary>
+    /// US12 (Figma Host 5): the host ends the party and keeps or removes the Spotify playlist. Sends the host
+    /// session. Ending twice answers the same.
+    /// </summary>
+    public Task<ApiResult<PartyEnded>> EndPartyAsync(string joinCode, bool keepPlaylist) =>
+        SendAsync<PartyEnded>(HttpMethod.Post, $"api/parties/{Uri.EscapeDataString(joinCode)}/end",
+            new EndPartyRequest(keepPlaylist));
 
     private async Task<ApiResult<T>> SendAsync<T>(HttpMethod method, string path, object? body,
         Func<HttpResponseMessage, Task<T?>>? readResponse = null)
@@ -204,15 +235,23 @@ public sealed record PartyCreated(long PartyId, string JoinCode, string Name, Gu
 
 public sealed record PlaylistInfo(string PlaylistId, string PlaylistUrl);
 
-// Guest pages: requests and App Server responses (web/dto in app-server).
-public sealed record JoinPartyRequest(string Nickname);
+public sealed record EndPartyRequest(bool KeepPlaylist);
 
-public sealed record JoinPartyResponse(string GuestId, string Nickname, string Role, long PartyId, string JoinCode);
+/// <param name="PlaylistRemoved">False with KeepPlaylist false means Spotify failed: the host removes it in the Spotify app.</param>
+public sealed record PartyEnded(string JoinCode, DateTimeOffset? EndedAt, bool PlaylistKept, bool PlaylistRemoved,
+    string? PlaylistUrl, int SongsPlayed);
+
+// Guest pages: requests and App Server responses (web/dto in app-server).
+/// <param name="Anonymous">US9: other guests see "Anonymous guest" on this guest's songs. The host still sees the name.</param>
+public sealed record JoinPartyRequest(string Nickname, bool Anonymous = false);
+
+public sealed record JoinPartyResponse(string GuestId, string Nickname, string Role, long PartyId, string JoinCode,
+    bool Anonymous = false);
 
 public sealed record SearchResponse(string? Query, bool Cached, long TookMs, IReadOnlyList<TrackResponse>? Tracks);
 
 public sealed record TrackResponse(string SpotifyTrackId, string Title, string Artist, string? Album, int DurationMs,
-    string? ImageUrl);
+    string? ImageUrl, bool Explicit = false);
 
 public sealed record AddTrackRequest(string SpotifyTrackId);
 
@@ -221,7 +260,7 @@ public sealed record QueuedTrack(long ItemId, string SpotifyTrackId, string Titl
 public sealed record VoteRequest(int Value);
 
 public sealed record QueueResponse(string? JoinCode, string? PartyName, IReadOnlyList<QueueEntryResponse>? Items,
-    NowPlayingResponse? NowPlaying);
+    NowPlayingResponse? NowPlaying, int? SongLimit = null, int? SongsLeft = null, bool? Ended = null);
 
 public sealed record QueueEntryResponse(int Position, long ItemId, string SpotifyTrackId, string Title, string Artist,
     string? Album, string? AddedBy, int Score, int Upvotes, int Downvotes, int MyVote, int DurationMs, string? Status, string? AlbumArtUrl);
@@ -230,11 +269,16 @@ public sealed record NowPlayingResponse(string? SpotifyTrackId, string? Title, s
     int DurationMs, long ProgressMs, bool IsPlaying, long? QueueItemId, string? AddedByNickname, string? AlbumArtUrl);
 
 // View models the guest pages render.
-public sealed record GuestJoined(string GuestId, string Nickname, string? PartyName, string JoinCode, string? Theme);
+public sealed record GuestJoined(string GuestId, string Nickname, string? PartyName, string JoinCode, string? Theme,
+    bool Anonymous = false);
 
-public sealed record TrackSearchResult(string SpotifyTrackId, string Title, string Artist, string? AlbumArtUrl);
+public sealed record TrackSearchResult(string SpotifyTrackId, string Title, string Artist, string? AlbumArtUrl,
+    bool Explicit = false);
 
-public sealed record QueueSnapshot(PlayingTrack? NowPlaying, IReadOnlyList<QueueEntry> UpNext, string? PartyName);
+/// <param name="SongsLeft">How many songs this guest can still add (US8). Null when the App Server did not say.</param>
+/// <param name="Ended">US12: the host ended the party. Guests can read the queue but not add or vote.</param>
+public sealed record QueueSnapshot(PlayingTrack? NowPlaying, IReadOnlyList<QueueEntry> UpNext, string? PartyName,
+    int? SongLimit = null, int? SongsLeft = null, bool Ended = false);
 
 public sealed record PlayingTrack(string Title, string Artist, string? AlbumArtUrl, string? AddedBy,
     long? PositionMs, long? DurationMs, bool IsPlaying);
