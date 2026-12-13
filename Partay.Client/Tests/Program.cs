@@ -240,6 +240,12 @@ sw.Stop();
 Check(evt.JoinCode == "AB1234" && evt.Reason == "vote" && sw.ElapsedMilliseconds < 1000, "live websocket update received under 1s");
 await liveService.StopAsync(CancellationToken.None);
 
+// The QR code: a configured URL wins, a real address stays, localhost becomes this PC's Wi-Fi address if it has one.
+Check(LanAddress.GuestBaseUrl("http://10.0.0.5:5247/", "http://localhost:5247/") == "http://10.0.0.5:5247/", "configured join URL wins");
+Check(LanAddress.GuestBaseUrl("", "http://partay.example/") == "http://partay.example/", "public address stays");
+var lanBase = LanAddress.GuestBaseUrl(null, "http://localhost:5247/");
+Check(lanBase == "http://localhost:5247/" || (lanBase.EndsWith(":5247/") && !lanBase.Contains("localhost")), "localhost becomes the Wi-Fi address");
+
 Console.WriteLine("Guest API, session, and live WebSocket smoke tests passed.");
 
 static HttpResponseMessage Json(HttpStatusCode status, string body) => new(status)

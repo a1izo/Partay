@@ -11,7 +11,7 @@ public class PartayOptions
 
     /// <summary>
     /// Base URL in the QR code, for example http://192.168.1.20:5247/ so phones on the same Wi-Fi can open it.
-    /// Empty = the address the host's browser is using.
+    /// Empty = the address the host's browser is using, or this PC's Wi-Fi address when that is localhost.
     /// </summary>
     public string GuestJoinBaseUrl { get; set; } = "";
 }

@@ -73,8 +73,8 @@
     {
         get
         {
-            var configured = Options.Value.GuestJoinBaseUrl;
-            var baseUrl = string.IsNullOrWhiteSpace(configured) ? Nav.BaseUri : configured;
+            // On localhost the QR code points at this PC's Wi-Fi address, so a phone can open it.
+            var baseUrl = LanAddress.GuestBaseUrl(Options.Value.GuestJoinBaseUrl, Nav.BaseUri);
             return $"{baseUrl.TrimEnd('/')}/join?code={Uri.EscapeDataString(Host.Party!.JoinCode)}";
         }
     }
