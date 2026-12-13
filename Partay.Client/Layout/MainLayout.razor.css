@@ -6,7 +6,7 @@
 }
 
 .phone-shell {
-    --bg: #0c0b10;
+    --bg: var(--night);
     width: 100%;
     max-width: 390px;
     min-height: 100dvh;
@@ -59,7 +59,7 @@
     min-height: 100dvh;
     display: flex;
     flex-direction: column;
-    padding: 56px 24px 32px;
+    padding: 64px var(--space-4) var(--space-5); /* Figma "Content": 64 top, 16 sides, 24 bottom */
 }
 
 /* S3-15: the glows drift slowly around the screen. Only transform moves, so the phone's GPU does the work. */

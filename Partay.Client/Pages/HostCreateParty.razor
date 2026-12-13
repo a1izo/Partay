@@ -6,72 +6,71 @@
 @* Figma: Host 2 Create party. UC1 step 5 (name, vibe, rules), 5a (empty name) and step 6 (create). US1, US8, US13. *@
 <PageTitle>Start a party · Partay</PageTitle>
 
-<h1 class="title">Start a party</h1>
-<p class="subtitle">Name it, pick a vibe and set the rules.</p>
+@* Figma: Host 2 Create party. *@
+<div class="page">
+    <PageHeader Title="Start a party">
+        <Subtitle>Name it, pick a vibe and set the rules.</Subtitle>
+    </PageHeader>
 
-@if (error is not null)
-{
-    <div class="notice notice-error" role="alert">@error</div>
-}
-
-<div class="field">
-    <label class="label" for="party-name">Party name</label>
-    <input id="party-name" class="input @(nameMissing ? "invalid" : "")" maxlength="@MaxNameLength"
-           placeholder="Friday at Sam's" autocomplete="off"
-           @bind="name" @bind:event="oninput" @onkeydown="SubmitOnEnter" />
-    @if (nameMissing)
+    @if (error is not null)
     {
-        <p class="field-error">Give your party a name.</p>
+        <div class="notice notice-error" role="alert">@error</div>
     }
-</div>
 
-<div class="field">
-    <span class="label">Party vibe</span>
-    <div class="vibes" role="radiogroup" aria-label="Party vibe">
-        @foreach (var v in Vibes.All)
+    <div>
+        <label class="label" for="party-name">Party name</label>
+        <input id="party-name" class="input @(nameMissing ? "invalid" : "")" maxlength="@MaxNameLength"
+               placeholder="Friday at Sam's" autocomplete="off"
+               @bind="name" @bind:event="oninput" @onkeydown="SubmitOnEnter" />
+        @if (nameMissing)
         {
-            var selected = v.Name == vibe;
-            <button type="button" role="radio" aria-checked="@(selected ? "true" : "false")"
-                    class="vibe-chip @(selected ? "selected" : "")" @onclick="() => PickVibe(v.Name)">
-                <span class="swatch" style="background: linear-gradient(135deg, @v.Glow1, @v.Glow2)"></span>
-                @v.Name
-            </button>
+            <p class="field-error">Give your party a name.</p>
         }
     </div>
-</div>
 
-<div class="card rules">
-    <div class="rule">
-        <div>
-            <div class="rule-title">Songs per guest</div>
-            <div class="caption">Max songs each guest can have queued at once</div>
-        </div>
-        <div class="stepper" aria-label="Songs per guest">
-            <button type="button" aria-label="Fewer songs" disabled="@(songLimit <= MinSongs)"
-                    @onclick="() => songLimit--">−</button>
-            <span>@songLimit</span>
-            <button type="button" aria-label="More songs" disabled="@(songLimit >= MaxSongs)"
-                    @onclick="() => songLimit++">+</button>
+    <div>
+        <span class="label">Party vibe</span>
+        <div class="vibes" role="radiogroup" aria-label="Party vibe">
+            @foreach (var v in Vibes.All)
+            {
+                var selected = v.Name == vibe;
+                <button type="button" role="radio" aria-checked="@(selected ? "true" : "false")"
+                        class="vibe-chip @(selected ? "selected" : "")" @onclick="() => PickVibe(v.Name)">
+                    <span class="swatch" style="background: linear-gradient(135deg, @v.Glow1, @v.Glow2)"></span>
+                    @v.Name
+                </button>
+            }
         </div>
     </div>
-    <div class="divider"></div>
-    <div class="rule">
-        <div>
-            <div class="rule-title">Filter explicit songs</div>
-            <div class="caption">Hide songs marked explicit on Spotify</div>
+
+    <div class="card setting-card">
+        <div class="setting">
+            <div class="setting-text">
+                <span class="rule-title">Songs per guest</span>
+                <span class="caption">Max songs each guest can have queued at once</span>
+            </div>
+            <div class="stepper" role="group" aria-label="Songs per guest">
+                <button type="button" aria-label="Fewer songs" disabled="@(songLimit <= MinSongs)"
+                        @onclick="() => songLimit--">−</button>
+                <span aria-live="polite">@songLimit</span>
+                <button type="button" aria-label="More songs" disabled="@(songLimit >= MaxSongs)"
+                        @onclick="() => songLimit++">+</button>
+            </div>
         </div>
-        <button type="button" role="switch" aria-checked="@(explicitFilter ? "true" : "false")"
-                aria-label="Filter explicit songs" class="toggle @(explicitFilter ? "on" : "")"
-                @onclick="() => explicitFilter = !explicitFilter">
-            <span class="knob"></span>
+        <div class="setting">
+            <div class="setting-text">
+                <span class="rule-title">Filter explicit songs</span>
+                <span class="caption">Hide songs marked explicit on Spotify</span>
+            </div>
+            <Switch Label="Filter explicit songs" @bind-Checked="explicitFilter" />
+        </div>
+    </div>
+
+    <div class="actions">
+        <button class="btn btn-primary" disabled="@busy" @onclick="StartParty">
+            @(busy ? "Starting…" : "Start the party")
         </button>
     </div>
-</div>
-
-<div class="actions">
-    <button class="btn btn-primary" disabled="@busy" @onclick="StartParty">
-        @(busy ? "Starting…" : "Start the party")
-    </button>
 </div>
 
 @code {

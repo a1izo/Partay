@@ -11,25 +11,14 @@
 
 @if (Host.Party is { } party)
 {
-    <div class="host-queue">
-        <header class="host-header">
-            <div>
-                <h1 class="title">@party.Name</h1>
-                <p class="subtitle">Join code <strong class="code">@party.JoinCode</strong></p>
-            </div>
-            <div class="header-actions">
-                <a class="btn btn-ghost btn-small" href="host/code">Show code</a>
-                <a class="btn btn-ghost btn-small" href="host/end">End party</a>
-            </div>
-        </header>
+    <div class="page">
+        <PageHeader Title="@party.Name">
+            <Subtitle>Code <strong class="code">@party.JoinCode</strong>. @QueuedText(). Playback runs in Spotify.</Subtitle>
+        </PageHeader>
 
         @if (error is not null)
         {
             <div class="notice notice-error" role="alert">@error</div>
-        }
-        @if (party.PlaylistUrl is not null)
-        {
-            <p class="caption playlist-link"><a href="@party.PlaylistUrl" target="_blank" rel="noopener">Open the party playlist in Spotify</a></p>
         }
 
         @if (loading && snapshot is null)
@@ -38,79 +27,57 @@
         }
         else if (snapshot is not null)
         {
-            <section class="now-playing card" aria-labelledby="now-playing-heading">
-                @if (snapshot.NowPlaying is { } playing)
-                {
-                    <h2 id="now-playing-heading" class="playing-label">@(playing.IsPlaying ? "Now playing" : "Paused")</h2>
-                    <div class="playing-details">
-                        <div class="album-art playing-art">
-                            @if (!string.IsNullOrWhiteSpace(playing.AlbumArtUrl))
-                            {
-                                <img src="@playing.AlbumArtUrl" alt="" />
-                            }
-                        </div>
-                        <div class="track-info">
-                            <div class="track-title">@playing.Title</div>
-                            <div class="track-artist">@playing.Artist@if (!string.IsNullOrWhiteSpace(playing.AddedBy)){<text>, added by @playing.AddedBy</text>}</div>
-                        </div>
-                    </div>
-                    <p class="caption skip-note">To skip this song, use the Spotify app.</p>
-                }
-                else
-                {
-                    <h2 id="now-playing-heading" class="playing-label">Now playing</h2>
-                    <p class="caption empty-message">Nothing is playing. Start the party playlist in Spotify.</p>
-                }
-            </section>
+            <NowPlayingCard Track="snapshot.NowPlaying" EmptyText="Nothing is playing. Start the party playlist in Spotify."
+                            Note="@(snapshot.NowPlaying is null ? null : "To skip a song, use the Spotify app.")" />
 
-            <section aria-labelledby="up-next-heading">
-                <div class="section-heading">
-                    <h2 id="up-next-heading" class="eyebrow">Up next (@snapshot.UpNext.Count)</h2>
-                    <button type="button" class="refresh-button" disabled="@loading" @onclick="() => LoadQueue(false)">Refresh</button>
-                </div>
+            <section class="section" aria-labelledby="up-next-heading">
+                <h2 id="up-next-heading" class="section-label">Up next</h2>
                 @if (snapshot.UpNext.Count == 0)
                 {
-                    <p class="caption">The queue is empty. Guests can add songs with the join code.</p>
+                    <p class="caption">The queue is empty. Guests add songs with the join code.</p>
                 }
                 else
                 {
-                    <div class="track-list">
-                        @foreach (var track in snapshot.UpNext)
-                        {
-                            <div class="track-card card" @key="track.QueueItemId">
-                                <div class="album-art">
-                                    @if (!string.IsNullOrWhiteSpace(track.AlbumArtUrl))
-                                    {
-                                        <img src="@track.AlbumArtUrl" alt="" />
-                                    }
-                                </div>
-                                <div class="track-info">
-                                    <div class="track-title">@track.Title</div>
-                                    <div class="track-artist">@track.Artist@if (!string.IsNullOrWhiteSpace(track.AddedBy)){<text>, added by @track.AddedBy</text>}</div>
-                                    <div class="track-votes">@track.VoteCount @(track.VoteCount == 1 ? "like" : "likes")</div>
-                                </div>
+                    @foreach (var track in snapshot.UpNext)
+                    {
+                        <TrackRow @key="track.QueueItemId" Title="@track.Title" ArtUrl="@track.AlbumArtUrl"
+                                  Subtitle="@TrackRow.ArtistLine(track.Artist, track.AddedBy)">
+                            <Actions>
                                 @if (confirmingId == track.QueueItemId)
                                 {
-                                    <div class="confirm">
-                                        <button type="button" class="remove-confirm" disabled="@removing" @onclick="() => Remove(track)">Remove</button>
-                                        <button type="button" class="remove-cancel" disabled="@removing" @onclick="Cancel">Keep</button>
-                                    </div>
+                                    <button type="button" class="btn-chip btn-danger" disabled="@removing" @onclick="() => Remove(track)">Remove</button>
+                                    <button type="button" class="btn-icon" aria-label="Keep @track.Title" disabled="@removing" @onclick="Cancel">
+                                        <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 9.5l3.5 3.5 7.5-8" /></svg>
+                                    </button>
                                 }
                                 else
                                 {
-                                    <button type="button" class="remove-button" aria-label="Remove @track.Title from the queue"
-                                            disabled="@removing" @onclick="() => Ask(track)">×</button>
+                                    <LikeChip Count="track.VoteCount" />
+                                    <button type="button" class="btn-icon" aria-label="Remove @track.Title from the queue"
+                                            disabled="@removing" @onclick="() => Ask(track)">
+                                        <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4 4 14" /></svg>
+                                    </button>
                                 }
-                            </div>
-                        }
-                    </div>
+                            </Actions>
+                        </TrackRow>
+                    }
+                    <p class="caption">Tap × to remove a song from the queue.</p>
                 }
             </section>
         }
         else
         {
-            <button type="button" class="refresh-button retry-button" @onclick="() => LoadQueue(false)">Try again</button>
+            <button type="button" class="link-button" @onclick="() => LoadQueue(false)">Try again</button>
         }
+
+        <div class="actions">
+            @if (party.PlaylistUrl is not null)
+            {
+                <a class="btn btn-glass" href="@party.PlaylistUrl" target="_blank" rel="noopener">Open the playlist in Spotify</a>
+            }
+            <a class="btn btn-glass" href="host/code">Show the join code</a>
+            <a class="btn btn-ghost btn-danger" href="host/end">End the party</a>
+        </div>
     </div>
 }
 
@@ -242,5 +209,11 @@
     {
         LiveUpdates.OnQueueChanged -= OnLiveUpdate;
         timer?.Dispose();
+    }
+
+    private string QueuedText()
+    {
+        var n = snapshot?.UpNext.Count ?? 0;
+        return n == 1 ? "1 song queued" : $"{n} songs queued";
     }
 }

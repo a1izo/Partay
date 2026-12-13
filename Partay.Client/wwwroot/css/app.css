@@ -1,20 +1,50 @@
-/* Partay design tokens, from the Figma variables (Color, Spacing, Radius) and text styles. */
+/* Partay design system. Tokens and text styles from the Figma file (Components page and Screens, Dec 2026).
+   Shared components live in Components/ (PageHeader, NowPlayingCard, TrackRow, LikeChip, Switch).
+   Pages only add layout that is unique to them. */
 :root {
+    /* Color */
+    --night: #0c0b10;
     --ink: #fff6e8;
     --ink-muted: #a8a3b5;
     --butter: #f6d970;
     --on-butter: #0c0b10;
     --pink: #ff5c8a;
     --mint: #4de3b5;
-    --glass: rgba(255, 255, 255, 0.07);
-    --glass-strong: rgba(255, 255, 255, 0.11);
-    --glass-border: rgba(255, 255, 255, 0.14);
+    --danger: #ff9a78;
+
+    /* Glass surfaces */
+    --glass: rgba(255, 255, 255, 0.09);
+    --glass-soft: rgba(255, 255, 255, 0.06);
+    --glass-strong: rgba(255, 255, 255, 0.1);
+    --glass-border: rgba(255, 255, 255, 0.16);
+    --glass-edge: rgba(255, 255, 255, 0.32);
+    --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    --glass-shadow: 0 8px 12px rgba(0, 0, 0, 0.25);
+    --glass-blur: blur(24px);
+
+    /* Spacing (4 px grid) */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 24px;
+    --space-6: 32px;
+
+    /* Radius */
     --radius-sm: 12px;
     --radius-md: 20px;
     --radius-lg: 28px;
     --radius-pill: 999px;
+
+    /* Type */
     --serif: "Instrument Serif", Georgia, serif;
     --sans: "Instrument Sans", -apple-system, "Segoe UI", Roboto, sans-serif;
+
+    /* Sizes */
+    --control-h: 52px;
+    --row-h: 76px;
+    --art-sm: 52px;
+    --art-lg: 72px;
 }
 
 * {
@@ -28,6 +58,7 @@ html, body {
     color: var(--ink);
     font-family: var(--sans);
     font-size: 15px;
+    line-height: 22px;
     -webkit-font-smoothing: antialiased;
 }
 
@@ -35,40 +66,118 @@ h1:focus {
     outline: none;
 }
 
-/* Text styles */
+h1, h2, h3, p {
+    margin: 0;
+}
+
+a {
+    color: inherit;
+}
+
+:focus-visible {
+    outline: 2px solid var(--butter);
+    outline-offset: 2px;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* ---- Page layout: every screen is a column with 24 px between blocks (Figma "Content") ---- */
+.page {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-5);
+    min-width: 0;
+}
+
+.page-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.page-header-text {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.page-header-trailing {
+    display: flex;
+    flex-shrink: 0;
+    gap: var(--space-2);
+}
+
+.section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.center {
+    text-align: center;
+}
+
+/* ---- Text styles ---- */
 .title {
-    font-family: var(--serif);
-    font-weight: 400;
+    font-family: var(--sans);
+    font-weight: 600;
     font-size: 38px;
-    line-height: 1.05;
-    margin: 0 0 6px;
+    line-height: 40px;
+    letter-spacing: -0.015em;
+    overflow-wrap: anywhere;
 }
 
 .subtitle {
     color: var(--ink-muted);
-    margin: 0 0 24px;
-    line-height: 1.4;
+    font-size: 15px;
+    line-height: 22px;
 }
 
+.section-label,
 .eyebrow {
     font-size: 11px;
     font-weight: 500;
-    letter-spacing: 0.14em;
+    line-height: 14px;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: var(--ink);
-    opacity: 0.85;
+    color: var(--ink-muted);
+}
+
+.label,
+.rule-title {
+    display: block;
+    font-weight: 600;
+    font-size: 15px;
+    line-height: 22px;
 }
 
 .label {
-    display: block;
-    font-weight: 600;
-    margin: 0 0 10px;
+    margin-bottom: var(--space-2);
 }
 
 .caption {
     font-size: 13px;
+    line-height: 18px;
     color: var(--ink-muted);
-    line-height: 1.4;
 }
 
 .wordmark {
@@ -76,25 +185,44 @@ h1:focus {
     width: 190px;
     max-width: 100%;
     height: auto;
-    margin: 0;
 }
 
-/* Buttons */
+/* ---- Glass surface (Figma: white 9%, 24 px blur, 1 px edge, top highlight) ---- */
+.card {
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--glass-highlight), var(--glass-shadow);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    padding: var(--space-4);
+}
+
+.card-lg {
+    border-radius: var(--radius-lg);
+}
+
+/* ---- Buttons. Primary once per screen, Glass for the second action, Ghost for cancel ---- */
 .btn {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: var(--space-2);
     width: 100%;
-    height: 52px;
+    height: var(--control-h);
+    padding: 0 var(--space-5);
     border-radius: var(--radius-pill);
     border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink);
     font-family: var(--sans);
     font-size: 15px;
     font-weight: 600;
+    line-height: 22px;
     cursor: pointer;
     text-decoration: none;
-    transition: transform 0.1s ease, opacity 0.2s ease;
+    white-space: nowrap;
+    transition: transform 0.1s ease, opacity 0.2s ease, background-color 0.2s ease;
 }
 
 .btn:active {
@@ -102,8 +230,9 @@ h1:focus {
 }
 
 .btn:disabled {
-    opacity: 0.55;
+    opacity: 0.4;
     cursor: default;
+    transform: none;
 }
 
 .btn-primary {
@@ -112,58 +241,111 @@ h1:focus {
 }
 
 .btn-glass {
-    background: var(--glass-strong);
-    border-color: var(--glass-border);
-    color: var(--ink);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+    background: var(--glass);
+    border-color: var(--glass-edge);
+    box-shadow: var(--glass-highlight), var(--glass-shadow);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
 }
 
 .btn-ghost {
     background: transparent;
-    color: var(--ink);
-    border-color: var(--glass-border);
+}
+
+.btn-danger {
+    color: var(--danger);
 }
 
 .btn-small {
     width: auto;
-    flex-shrink: 0;
-    white-space: nowrap;
     height: 36px;
-    padding: 0 16px;
+    padding: 0 var(--space-4);
     font-size: 13px;
+    flex-shrink: 0;
+}
+
+/* Round 40 px glass button with an icon (Figma "Remove song") */
+.btn-icon {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-pill);
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.btn-icon svg {
+    width: 18px;
+    height: 18px;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    fill: none;
+}
+
+.btn-icon:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+/* 48 px glass pill inside a track row (Figma "Add button") */
+.btn-chip {
+    height: 48px;
+    min-width: 50px;
+    padding: 0 var(--space-3);
+    flex-shrink: 0;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--glass-edge);
+    background: var(--glass);
+    box-shadow: var(--glass-highlight);
+    color: var(--ink);
+    font: 600 15px/22px var(--sans);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.btn-chip:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.link-button {
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
 }
 
 .actions {
-    margin-top: auto;
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding-top: 24px;
+    gap: var(--space-3);
+    margin-top: auto;
 }
 
-/* Glass card */
-.card {
-    background: var(--glass);
-    border: 1px solid var(--glass-border);
-    border-radius: var(--radius-md);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
-    padding: 16px;
-}
-
-/* Inputs */
+/* ---- Inputs ---- */
 .input {
     width: 100%;
-    height: 52px;
-    padding: 0 18px;
+    height: var(--control-h);
+    padding: 0 var(--space-5);
     border-radius: var(--radius-pill);
     border: 1px solid var(--glass-border);
-    background: var(--glass);
+    background: var(--glass-soft);
+    box-shadow: var(--glass-highlight);
     color: var(--ink);
     font-family: var(--sans);
     font-size: 15px;
     outline: none;
+    transition: border-color 0.2s ease;
 }
 
 .input::placeholder {
@@ -178,23 +360,47 @@ h1:focus {
     border-color: var(--pink);
 }
 
-.field {
-    margin-bottom: 22px;
-}
-
 .field-error {
     color: var(--pink);
     font-size: 13px;
-    margin: 8px 0 0 4px;
+    line-height: 18px;
+    margin: var(--space-2) 0 0 var(--space-1);
 }
 
-/* Notices */
+.setting-card {
+    padding: 2px var(--space-4);
+}
+
+/* A row inside a card: text on the left, a control on the right (rules, stay anonymous) */
+.setting {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) 0;
+}
+
+.setting + .setting {
+    border-top: 1px solid var(--glass-border);
+}
+
+.setting-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+/* ---- Notices ---- */
 .notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
     border-radius: var(--radius-sm);
-    padding: 12px 14px;
+    padding: var(--space-3) 14px;
     font-size: 13px;
-    line-height: 1.4;
-    margin-bottom: 16px;
+    line-height: 18px;
     border: 1px solid;
 }
 
@@ -206,10 +412,41 @@ h1:focus {
 .notice-warn {
     background: rgba(246, 217, 112, 0.1);
     border-color: rgba(246, 217, 112, 0.45);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+}
+
+/* ---- Avatar (guest initial, Figma "You") ---- */
+.avatar {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid var(--glass-border);
+    border-radius: 50%;
+    background: var(--glass-strong);
+    color: var(--ink);
+    font: 600 17px/1 var(--sans);
+    cursor: pointer;
+}
+
+/* ---- Motion: songs slide in, art fades in. Off for users who ask for reduced motion ---- */
+@keyframes card-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+}
+
+@keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
 }
 
 #blazor-error-ui {
@@ -218,7 +455,7 @@ h1:focus {
     bottom: 0;
     left: 0;
     right: 0;
-    padding: 12px 16px;
+    padding: var(--space-3) var(--space-4);
     background: var(--pink);
     color: var(--on-butter);
     z-index: 1000;

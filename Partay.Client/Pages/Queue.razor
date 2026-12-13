@@ -7,16 +7,16 @@
 
 <PageTitle>Queue · Partay</PageTitle>
 
-<div class="queue-page" inert="@profileOpen">
-    <header class="queue-header">
-        <div>
-            <h1 class="title">@(Guest.PartyName ?? snapshot?.PartyName ?? "The party")</h1>
-            <p class="subtitle">Vote for what plays next.</p>
-        </div>
-        <button type="button" class="avatar avatar-button" aria-label="Open your profile" @ref="profileButton" @onclick="OpenProfile">
-            @Initial(Guest.Nickname)
-        </button>
-    </header>
+@* Figma: Guest 3 Queue (and Guest 4 You sheet). *@
+<div class="page" inert="@profileOpen">
+    <PageHeader Title="@(Guest.PartyName ?? snapshot?.PartyName ?? "The party")">
+        <Subtitle>Like what should play next.</Subtitle>
+        <Trailing>
+            <button type="button" class="avatar" aria-label="Open your profile" @ref="profileButton" @onclick="OpenProfile">
+                @Initial(Guest.Nickname)
+            </button>
+        </Trailing>
+    </PageHeader>
 
     @if (error is not null)
     {
@@ -27,88 +27,43 @@
         <div class="notice notice-warn" role="status">The host ended this party. Thanks for the music!</div>
     }
 
-    @if (loading)
+    @if (snapshot is null && loading)
     {
         <p class="caption" role="status">Loading the queue…</p>
     }
     else if (snapshot is not null)
     {
-        <section class="now-playing card" aria-labelledby="now-playing-heading">
-            @if (snapshot.NowPlaying is { } playing)
-            {
-                <h2 id="now-playing-heading" class="playing-label"><span class="eq @(playing.IsPlaying ? "on" : "")" aria-hidden="true"><i></i><i></i><i></i></span>@(playing.IsPlaying ? "Now playing" : "Paused")</h2>
-                <div class="playing-details">
-                    <div class="album-art playing-art">
-                        @if (!string.IsNullOrWhiteSpace(playing.AlbumArtUrl))
-                        {
-                            <img src="@playing.AlbumArtUrl" alt="" />
-                        }
-                    </div>
-                    <div class="track-info">
-                        <div class="track-title">@playing.Title</div>
-                        <div class="track-artist">@playing.Artist@if (!string.IsNullOrWhiteSpace(playing.AddedBy)){<text>, added by @playing.AddedBy</text>}</div>
-                    </div>
-                </div>
-                @if (playing.DurationMs is > 0 && playing.PositionMs is not null)
-                {
-                    <div class="progress-track" role="progressbar" aria-label="Playback progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Progress(playing)">
-                        <span style="width: @(Progress(playing))%"></span>
-                    </div>
-                    <div class="playback-times"><span>@FormatTime(playing.PositionMs)</span><span>@FormatTime(playing.DurationMs)</span></div>
-                }
-            }
-            else
-            {
-                <h2 id="now-playing-heading" class="playing-label">Now playing</h2>
-                <p class="caption empty-message">Nothing is playing right now.</p>
-            }
-        </section>
+        <NowPlayingCard Track="snapshot.NowPlaying" />
 
-        <section aria-labelledby="up-next-heading">
-            <div class="section-heading">
-                <h2 id="up-next-heading" class="eyebrow">Up next</h2>
-                <button type="button" class="refresh-button" @onclick="LoadQueue">Refresh</button>
-            </div>
+        <section class="section" aria-labelledby="up-next-heading">
+            <h2 id="up-next-heading" class="section-label">Up next</h2>
             @if (snapshot.UpNext.Count == 0)
             {
                 <p class="caption">The queue is empty. Add a song to get it started.</p>
             }
             else
             {
-                <div class="track-list">
-                    @foreach (var track in snapshot.UpNext)
-                    {
-                        <div class="track-card card" @key="track.QueueItemId">
-                            <div class="album-art">
-                                @if (!string.IsNullOrWhiteSpace(track.AlbumArtUrl))
-                                {
-                                    <img src="@track.AlbumArtUrl" alt="" />
-                                }
-                            </div>
-                            <div class="track-info">
-                                <div class="track-title">@track.Title</div>
-                                <div class="track-artist">@track.Artist@if (!string.IsNullOrWhiteSpace(track.AddedBy)){<text>, added by @track.AddedBy</text>}</div>
-                            </div>
-                            <button type="button" class="vote-button @(track.VotedByGuest ? "voted" : "")"
-                                    aria-label="@(track.VotedByGuest ? "Remove vote for" : "Vote for") @track.Title"
-                                    aria-pressed="@track.VotedByGuest" disabled="@(voting || snapshot.Ended)" @onclick="() => Vote(track)">
-                                <svg viewBox="0 0 32 30" aria-hidden="true"><path d="M16 28 3.8 16.3C-3.1 9.5 6.7-0.8 16 7.5 25.3-0.8 35.1 9.5 28.2 16.3Z" /></svg>
-                                <span>@track.VoteCount</span>
-                            </button>
-                        </div>
-                    }
-                </div>
+                @foreach (var track in snapshot.UpNext)
+                {
+                    <TrackRow @key="track.QueueItemId" Title="@track.Title" ArtUrl="@track.AlbumArtUrl"
+                              Subtitle="@TrackRow.ArtistLine(track.Artist, track.AddedBy)">
+                        <Actions>
+                            <LikeChip Count="track.VoteCount" Voted="track.VotedByGuest" Song="@track.Title"
+                                      Disabled="@(voting || snapshot.Ended)" OnToggle="() => Vote(track)" />
+                        </Actions>
+                    </TrackRow>
+                }
             }
         </section>
     }
     else
     {
-        <button type="button" class="refresh-button retry-button" @onclick="LoadQueue">Try again</button>
+        <button type="button" class="link-button" @onclick="LoadQueue">Try again</button>
     }
 
     @if (snapshot?.Ended != true)
     {
-        <div class="queue-actions"><a class="btn btn-primary" href="search">+ Add a song</a></div>
+        <div class="actions"><a class="btn btn-primary" href="search">+ Add a song</a></div>
     }
 </div>
 
@@ -121,17 +76,17 @@
             <div class="profile-heading">
                 <span class="avatar profile-avatar" aria-hidden="true">@Initial(Guest.Nickname)</span>
                 <div><h2 id="profile-title">@Guest.Nickname</h2><p class="caption">At @(Guest.PartyName ?? "the party")</p></div>
-                <button type="button" class="close-button" aria-label="Close profile" @onclick="CloseProfile">×</button>
+                <button type="button" class="btn-icon close-button" aria-label="Close profile" @onclick="CloseProfile"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4 4 14" /></svg></button>
             </div>
             @if (profileError is not null)
             {
                 <div class="notice notice-error" role="alert">@profileError</div>
             }
             @* Changing the nickname needs an App Server endpoint that does not exist yet (not in US1-US14). *@
-            <p class="caption privacy-note">
+            <p class="caption">
                 @(Guest.IsAnonymous ? "You're anonymous: other guests see ‘anonymous guest’; the host can see your name." : "Other guests can see your nickname.")
             </p>
-            <button type="button" class="leave-button" @ref="leaveButton" @onclick="LeaveParty">Leave the party</button>
+            <button type="button" class="btn btn-ghost leave-button" @ref="leaveButton" @onclick="LeaveParty">Leave the party</button>
         </section>
     </div>
 }
@@ -291,10 +246,4 @@
     }
 
     private static string Initial(string? value) => string.IsNullOrWhiteSpace(value) ? "?" : value.Trim()[0].ToString().ToUpperInvariant();
-    private static int Progress(PlayingTrack track) => (int)Math.Clamp(100d * (track.PositionMs ?? 0) / track.DurationMs!.Value, 0, 100);
-    private static string FormatTime(long? milliseconds)
-    {
-        var seconds = Math.Max(0, milliseconds ?? 0) / 1000;
-        return $"{seconds / 60}:{seconds % 60:00}";
-    }
 }
