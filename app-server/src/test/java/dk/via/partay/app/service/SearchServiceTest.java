@@ -55,7 +55,7 @@ class SearchServiceTest {
         ExecutorService pool = Executors.newFixedThreadPool(30);
         List<Future<SearchService.Result>> results = new ArrayList<>();
         for (int i = 0; i < 30; i++) {
-            results.add(pool.submit(() -> service.search("Love", 10)));
+            results.add(pool.submit(() -> service.search("love", 10)));
         }
         Thread.sleep(300);
         release.countDown();
