@@ -8,9 +8,7 @@
 @* Figma: Guest 1 Join by code. *@
 <div class="page">
     <Wordmark />
-    <PageHeader Title="Join the party">
-        <Subtitle>Got a code? Type it in.</Subtitle>
-    </PageHeader>
+    <PageHeader Title="Join the party" />
 
     @if (error is not null)
     {
@@ -53,7 +51,7 @@
         <div class="setting">
             <div class="setting-text">
                 <span class="rule-title">Stay anonymous</span>
-                <span class="caption">Other guests won't see your name. The host still will.</span>
+                <span class="caption">Only the host sees your name.</span>
             </div>
             <Switch Label="Stay anonymous" @bind-Checked="anonymous" Disabled="busy" />
         </div>

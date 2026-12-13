@@ -11,7 +11,7 @@
 {
     <div class="page">
         <PageHeader Title="The party is over">
-            <Subtitle>@SongsText(done.SongsPlayed) Your guests can see that it ended.</Subtitle>
+            <Subtitle>@SongsText(done.SongsPlayed)</Subtitle>
         </PageHeader>
 
         <div class="card end-card" role="status">
@@ -26,7 +26,7 @@
             }
             else if (!keepPlaylist)
             {
-                <p>Spotify didn't remove the playlist. You can delete it in the Spotify app.</p>
+                <p>Spotify didn't remove the playlist. Delete it in the Spotify app.</p>
             }
             else
             {
@@ -43,7 +43,7 @@ else if (partyName is not null)
 {
     <div class="page">
         <PageHeader Title="@($"End {partyName}?")">
-            <Subtitle>Guests can't add or vote after this. They see that the party ended.</Subtitle>
+            <Subtitle>Guests can't add or like songs after this.</Subtitle>
         </PageHeader>
 
         @if (error is not null)
@@ -57,14 +57,14 @@ else if (partyName is not null)
                 <input type="radio" name="playlist" checked="@keepPlaylist" @onchange="() => keepPlaylist = true" />
                 <span>
                     <span class="rule-title">Keep the playlist</span>
-                    <span class="caption">It stays on your Spotify account with every song from tonight.</span>
+                    <span class="caption">Stays on your Spotify account.</span>
                 </span>
             </label>
             <label class="card end-choice @(!keepPlaylist ? "selected" : "")">
                 <input type="radio" name="playlist" checked="@(!keepPlaylist)" @onchange="() => keepPlaylist = false" />
                 <span>
                     <span class="rule-title">Remove the playlist</span>
-                    <span class="caption">Partay removes it from your Spotify account.</span>
+                    <span class="caption">Removed from your Spotify account.</span>
                 </span>
             </label>
         </fieldset>

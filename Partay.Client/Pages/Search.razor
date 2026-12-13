@@ -7,9 +7,7 @@
 
 @* Figma: Guest 2 Search and add. *@
 <div class="page">
-    <PageHeader Title="Add a song">
-        <Subtitle>Search Spotify and add it to the queue.</Subtitle>
-    </PageHeader>
+    <PageHeader Title="Add a song" />
 
     @if (error is not null)
     {
@@ -46,7 +44,7 @@
             </div>
             @if (rules.ExplicitFilter)
             {
-                <span class="caption">This party doesn't allow explicit songs.</span>
+                <span class="caption">No explicit songs at this party.</span>
             }
         </div>
     }
@@ -58,7 +56,7 @@
         }
         else if (hasSearched && results.Count == 0)
         {
-            <p class="caption">No songs found. Try a different title or artist.</p>
+            <p class="caption">No results.</p>
         }
         else if (hasSearched)
         {
@@ -127,8 +125,8 @@
 
     private string SongsLeftText() => songsLeft switch
     {
-        null => $"You can add up to {rules!.SongLimitPerGuest} songs at a time.",
-        0 => "No songs left. You can add another one when one of yours has played.",
+        null => $"Up to {rules!.SongLimitPerGuest} songs at a time",
+        0 => "No songs left until one of yours plays",
         1 => "1 song left",
         var n => $"{n} songs left",
     };
@@ -162,7 +160,7 @@
         {
             results = [];
             hasSearched = false;
-            error = trimmed.Length < 2 ? "Enter at least two characters to search." : null;
+            error = trimmed.Length < 2 ? "Type at least 2 letters." : null;
             addedMessage = null;
             return;
         }
@@ -214,7 +212,7 @@
                 return;
             }
 
-            addedMessage = $"{track.Title} was added to the queue.";
+            addedMessage = $"Added {track.Title}";
             await RefreshSongsLeftAsync();
         }
         finally

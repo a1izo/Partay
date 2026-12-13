@@ -12,14 +12,12 @@
 @if (Host.Party is { } party)
 {
     <div class="page">
-        <PageHeader Title="Your party is live">
-            <Subtitle>Share the code with your guests.</Subtitle>
-        </PageHeader>
+        <PageHeader Title="Your party is live" />
 
         @if (party.PlaylistUrl is null)
         {
             <div class="notice notice-warn" role="status">
-                <span>@(retryError ?? "Spotify didn't make your party playlist. The party still works.")</span>
+                <span>@(retryError ?? "Spotify didn't create the playlist.")</span>
                 <button class="btn btn-ghost btn-small" disabled="@retrying" @onclick="RetryPlaylist">
                     @(retrying ? "Trying…" : "Try again")
                 </button>
@@ -30,7 +28,7 @@
             <div class="section-label">Join code</div>
             <div class="join-code" aria-label="Join code @string.Join(" ", party.JoinCode.ToCharArray())">@party.JoinCode</div>
             <div class="qr" id="join-qr" role="img" aria-label="QR code that opens the join page"></div>
-            <div class="caption">Or scan the QR code</div>
+            <div class="caption">Or scan to join</div>
         </div>
 
         @if (shareNote is not null)
@@ -93,7 +91,7 @@
             }
             else
             {
-                retryError = "Spotify still didn't make the playlist. Try again in a moment.";
+                retryError = "Still no playlist. Try again in a moment.";
             }
         }
         finally
@@ -109,7 +107,7 @@
             $"Join {party.Name} on Partay with the code {party.JoinCode}:", JoinUrl);
         shareNote = outcome switch
         {
-            "copied" => "Link copied. Paste it in your group chat.",
+            "copied" => "Link copied",
             "failed" => $"Couldn't share. The code is {party.JoinCode}.",
             _ => null,
         };

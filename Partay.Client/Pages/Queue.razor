@@ -10,7 +10,6 @@
 @* Figma: Guest 3 Queue (and Guest 4 You sheet). *@
 <div class="page" inert="@profileOpen">
     <PageHeader Title="@(Guest.PartyName ?? snapshot?.PartyName ?? "The party")">
-        <Subtitle>Like what should play next.</Subtitle>
         <Trailing>
             <button type="button" class="avatar" aria-label="Open your profile" @ref="profileButton" @onclick="OpenProfile">
                 @Initial(Guest.Nickname)
@@ -24,7 +23,7 @@
     }
     @if (snapshot?.Ended == true)
     {
-        <div class="notice notice-warn" role="status">The host ended this party. Thanks for the music!</div>
+        <div class="notice notice-warn" role="status">The party has ended.</div>
     }
 
     @if (snapshot is null && loading)
@@ -39,7 +38,7 @@
             <h2 id="up-next-heading" class="section-label">Up next</h2>
             @if (snapshot.UpNext.Count == 0)
             {
-                <p class="caption">The queue is empty. Add a song to get it started.</p>
+                <p class="caption">No songs yet.</p>
             }
             else
             {
@@ -83,9 +82,10 @@
                 <div class="notice notice-error" role="alert">@profileError</div>
             }
             @* Changing the nickname needs an App Server endpoint that does not exist yet (not in US1-US14). *@
-            <p class="caption">
-                @(Guest.IsAnonymous ? "You're anonymous: other guests see ‘anonymous guest’; the host can see your name." : "Other guests can see your nickname.")
-            </p>
+            @if (Guest.IsAnonymous)
+            {
+                <p class="caption">You're anonymous. Only the host sees your name.</p>
+            }
             <button type="button" class="btn btn-ghost leave-button" @ref="leaveButton" @onclick="LeaveParty">Leave the party</button>
         </section>
     </div>
@@ -211,7 +211,7 @@
         {
             // The App Server answers a vote with the new ranked queue, so no second request is needed.
             var result = await Api.SetVoteAsync(Guest.JoinCode, track.QueueItemId, !track.VotedByGuest);
-            if (!result.IsOk || result.Value is null) error = result.Error ?? "Couldn't update your vote.";
+            if (!result.IsOk || result.Value is null) error = result.Error ?? "Couldn't save your like.";
             else snapshot = result.Value;
         }
         finally { voting = false; }

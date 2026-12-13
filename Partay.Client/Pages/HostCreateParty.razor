@@ -8,9 +8,7 @@
 
 @* Figma: Host 2 Create party. *@
 <div class="page">
-    <PageHeader Title="Start a party">
-        <Subtitle>Name it, pick a vibe and set the rules.</Subtitle>
-    </PageHeader>
+    <PageHeader Title="Start a party" />
 
     @if (error is not null)
     {
@@ -47,7 +45,7 @@
         <div class="setting">
             <div class="setting-text">
                 <span class="rule-title">Songs per guest</span>
-                <span class="caption">Max songs each guest can have queued at once</span>
+                <span class="caption">In the queue at once</span>
             </div>
             <div class="stepper" role="group" aria-label="Songs per guest">
                 <button type="button" aria-label="Fewer songs" disabled="@(songLimit <= MinSongs)"
@@ -58,11 +56,8 @@
             </div>
         </div>
         <div class="setting">
-            <div class="setting-text">
-                <span class="rule-title">Filter explicit songs</span>
-                <span class="caption">Hide songs marked explicit on Spotify</span>
-            </div>
-            <Switch Label="Filter explicit songs" @bind-Checked="explicitFilter" />
+            <span class="rule-title">No explicit songs</span>
+            <Switch Label="No explicit songs" @bind-Checked="explicitFilter" />
         </div>
     </div>
 

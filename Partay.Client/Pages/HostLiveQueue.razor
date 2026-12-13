@@ -13,7 +13,7 @@
 {
     <div class="page">
         <PageHeader Title="@party.Name">
-            <Subtitle>Code <strong class="code">@party.JoinCode</strong>. @QueuedText(). Playback runs in Spotify.</Subtitle>
+            <Subtitle>Code <strong class="code">@party.JoinCode</strong></Subtitle>
         </PageHeader>
 
         @if (error is not null)
@@ -27,14 +27,13 @@
         }
         else if (snapshot is not null)
         {
-            <NowPlayingCard Track="snapshot.NowPlaying" EmptyText="Nothing is playing. Start the party playlist in Spotify."
-                            Note="@(snapshot.NowPlaying is null ? null : "To skip a song, use the Spotify app.")" />
+            <NowPlayingCard Track="snapshot.NowPlaying" EmptyText="Play the party playlist in Spotify." />
 
             <section class="section" aria-labelledby="up-next-heading">
                 <h2 id="up-next-heading" class="section-label">Up next</h2>
                 @if (snapshot.UpNext.Count == 0)
                 {
-                    <p class="caption">The queue is empty. Guests add songs with the join code.</p>
+                    <p class="caption">No songs yet.</p>
                 }
                 else
                 {
@@ -61,7 +60,6 @@
                             </Actions>
                         </TrackRow>
                     }
-                    <p class="caption">Tap × to remove a song from the queue.</p>
                 }
             </section>
         }
@@ -209,11 +207,5 @@
     {
         LiveUpdates.OnQueueChanged -= OnLiveUpdate;
         timer?.Dispose();
-    }
-
-    private string QueuedText()
-    {
-        var n = snapshot?.UpNext.Count ?? 0;
-        return n == 1 ? "1 song queued" : $"{n} songs queued";
     }
 }

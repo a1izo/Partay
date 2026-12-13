@@ -1,11 +1,10 @@
 .like {
     position: relative;
-    display: grid;
-    place-items: center;
+    display: block;
     flex-shrink: 0;
     width: 48px;
     height: 48px;
-    padding: 0 0 3px;
+    padding: 0;
     border: 0;
     background: transparent;
     color: var(--ink);
@@ -15,9 +14,15 @@ button.like {
     cursor: pointer;
 }
 
+/* Figma: 44 px heart, the count sits in its widest part, a little above the box center */
 .like svg {
     position: absolute;
-    width: 40px;
+    top: 50%;
+    left: 50%;
+    width: 42px;
+    height: 40px;
+    margin: -19px 0 0 -21px;
+    overflow: visible;
     fill: rgba(255, 255, 255, 0.12);
     stroke: var(--glass-edge);
     stroke-width: 1.4;
@@ -25,10 +30,14 @@ button.like {
 }
 
 .like span {
-    position: relative;
+    position: absolute;
+    inset: 0 0 6px;
+    display: grid;
+    place-items: center;
     font-size: 13px;
     font-weight: 600;
-    line-height: 22px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
 }
 
 .like.voted {
@@ -43,6 +52,7 @@ button.like {
 
 button.like:active svg {
     transform: scale(0.88);
+    transform-origin: center;
 }
 
 button.like:disabled {
