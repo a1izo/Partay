@@ -5,7 +5,9 @@ $ErrorActionPreference = 'Stop'
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $Base = $env:PARTAY_URL ?? 'http://localhost:8080'
-$ToolsDir = $env:PARTAY_TOOLS ?? (Join-Path $env:USERPROFILE 'tools')
+# USERPROFILE only exists on Windows. macOS and Linux use HOME.
+$UserHome = $env:USERPROFILE ?? $HOME
+$ToolsDir = $env:PARTAY_TOOLS ?? (Join-Path $UserHome 'tools')
 
 # Loads .env from the repo root into $env: (skips blank lines and # comments).
 function Import-PartayEnv {
