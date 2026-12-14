@@ -14,11 +14,17 @@ The system has three tiers that talk to each other over the network.
 
 ## Running it locally
 
-You need JDK 21 or newer, the .NET 10 SDK, PowerShell 7 and MySQL 8.4, either through Docker or as a portable install. The script `scripts/setup-check.ps1` checks what you have and offers to install what is missing.
+You need JDK 21 or newer, the .NET 10 SDK, PowerShell 7 and MySQL 8.4, either through Docker or as a portable install. The script `scripts/setup-check.ps1` checks what you have and offers to install what is missing on Windows. On macOS, install the same tools with Homebrew (`brew install openjdk@21 powershell mysql@8.4` and the .NET 10 SDK from Microsoft), or run MySQL in Docker Desktop.
 
 Before the first run, create a Spotify app at https://developer.spotify.com/dashboard with the redirect URI `http://127.0.0.1:8080/api/auth/callback`. Then copy `.env.example` to `.env` and fill in the Client ID and Client Secret. The account that owns the app needs Spotify Premium. Without these settings the App Server falls back to a small set of built-in songs, so you can still try the app offline.
 
-Start the parts in this order, each in its own terminal:
+Build the two Java servers once, and again after every pull:
+
+```
+pwsh scripts/build.ps1
+```
+
+Then start the parts in this order, each in its own terminal:
 
 ```
 pwsh scripts/run-db.ps1     # MySQL (and Redis if Docker is available)

@@ -6,7 +6,8 @@ $ErrorActionPreference = 'Stop'
 
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
-    if ($Test) { .\mvnw.cmd clean package } else { .\mvnw.cmd clean package -DskipTests }
+    $mvnArgs = if ($Test) { @('clean', 'package') } else { @('clean', 'package', '-DskipTests') }
+    if ($IsWindows) { .\mvnw.cmd @mvnArgs } else { sh ./mvnw @mvnArgs }
     if ($LASTEXITCODE -ne 0) { throw "Build failed (exit $LASTEXITCODE)" }
     Write-Host 'Build OK: data-server/target and app-server/target contain the jars.' -ForegroundColor Green
 } finally {
